@@ -2,16 +2,16 @@ package com.otectus.dangerousstructures;
 
 import com.mojang.logging.LogUtils;
 import com.otectus.dangerousstructures.command.DSCommand;
+import com.otectus.dangerousstructures.compat.CompatReport;
 import com.otectus.dangerousstructures.config.DSConfig;
+import com.otectus.dangerousstructures.config.DSEnums.DimensionMode;
 import com.otectus.dangerousstructures.event.TickSpawnHandler;
 import com.otectus.dangerousstructures.util.StructureDetection;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.world.entity.EntityType;
 import net.minecraftforge.event.OnDatapackSyncEvent;
 import net.minecraftforge.event.RegisterCommandsEvent;
-import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -27,6 +27,7 @@ import java.util.List;
 
 @Mod(DangerousStructures.MOD_ID)
 public class DangerousStructures {
+
     public static final String MOD_ID = "dangerousstructures";
     public static final Logger LOGGER = LogUtils.getLogger();
 
@@ -36,66 +37,51 @@ public class DangerousStructures {
 
     @Mod.EventBusSubscriber(modid = MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
     public static class ForgeEvents {
+
         @SubscribeEvent
-        public static void onServerStopped(ServerStoppedEvent evt) {
+        public static void onServerStopped(ServerStoppedEvent event) {
             TickSpawnHandler.onServerStopped();
             StructureDetection.onServerStopped();
+            CompatReport.reset();
             LOGGER.info("[DangerousStructures] Server stopped, caches cleared");
         }
 
         @SubscribeEvent
-        public static void onDatapackSync(OnDatapackSyncEvent evt) {
-            if (evt.getPlayer() == null) {
-                TickSpawnHandler.invalidateCaches();
-                StructureDetection.invalidateCache();
-                LOGGER.info("[DangerousStructures] Datapack reload detected, caches invalidated");
+        public static void onDatapackSync(OnDatapackSyncEvent event) {
+            if (event.getPlayer() != null) return;
+            // Structure objects are rebuilt by a datapack reload, so cached identities are
+            // stale. Everything indexed against them has to go, not just the filters.
+            TickSpawnHandler.invalidateEverything();
+            LOGGER.info("[DangerousStructures] Datapack reload detected, caches invalidated");
+        }
+
+        @SubscribeEvent
+        public static void onRegisterCommands(RegisterCommandsEvent event) {
+            DSCommand.register(event.getDispatcher());
+        }
+
+        @SubscribeEvent
+        public static void onServerStarted(ServerStartedEvent event) {
+            CompatReport.detect();
+            for (String note : CompatReport.notes()) {
+                LOGGER.info("[DangerousStructures] {}", note);
             }
-        }
-
-        @SubscribeEvent
-        public static void onRegisterCommands(RegisterCommandsEvent evt) {
-            DSCommand.register(evt.getDispatcher());
-        }
-
-        @SubscribeEvent
-        public static void onServerStarted(ServerStartedEvent evt) {
-            // Config validation against registries
-            validateConfig(evt);
-        }
-
-        @SubscribeEvent
-        public static void onEliteMobDeath(LivingDeathEvent evt) {
-            // Grant bonus XP when an elite mob is killed by a player
-            if (!DSConfig.eliteSpawnsEnabled.get()) return;
-            if (!(evt.getEntity() instanceof net.minecraft.world.entity.Mob mob)) return;
-            if (!mob.getTags().contains("ds_elite")) return;
-
-            int bonusXP = DSConfig.eliteBonusXP.get();
-            if (bonusXP <= 0) return;
-
-            if (evt.getSource().getEntity() instanceof net.minecraft.server.level.ServerPlayer player) {
-                player.giveExperiencePoints(bonusXP);
-            }
-        }
-
-        private static void validateConfig(ServerStartedEvent evt) {
-            List<String> warnings = runConfigValidation(evt.getServer());
-            for (String warning : warnings) {
+            for (String warning : runConfigValidation(event.getServer())) {
                 LOGGER.warn("[DangerousStructures] {}", warning);
             }
         }
     }
 
     /**
-     * Run config validation against registries and return a list of warning messages.
-     * Used by both server startup validation and the /ds validate command.
+     * Validate config against the live registries.
+     *
+     * <p>Shared by startup validation and {@code /ds validate}.
      */
     public static List<String> runConfigValidation(MinecraftServer server) {
         List<String> warnings = new ArrayList<>();
         var registryAccess = server.registryAccess();
-
-        // Validate structure IDs
         var structureRegistry = registryAccess.registryOrThrow(Registries.STRUCTURE);
+
         for (ResourceLocation rl : DSConfig.getStructureWhitelist()) {
             if (!structureRegistry.containsKey(rl)) {
                 warnings.add("Unknown structure '" + rl + "' in structureWhitelist");
@@ -106,8 +92,6 @@ public class DangerousStructures {
                 warnings.add("Unknown structure '" + rl + "' in structureBlacklist");
             }
         }
-
-        // Validate mob IDs
         for (ResourceLocation rl : DSConfig.getMobWhitelist()) {
             if (!ForgeRegistries.ENTITY_TYPES.containsKey(rl)) {
                 warnings.add("Unknown entity '" + rl + "' in mobWhitelist");
@@ -119,16 +103,32 @@ public class DangerousStructures {
             }
         }
 
-        // Warn about contradictory config
         if (!DSConfig.autoDetectStructures.get()
                 && DSConfig.getStructureWhitelist().isEmpty()
                 && DSConfig.getStructureTagWhitelist().isEmpty()) {
-            warnings.add("autoDetectStructures is disabled but both whitelists are empty — mod will have no effect");
+            warnings.add("autoDetectStructures is disabled but both whitelists are empty "
+                    + "-- the mod will have no effect");
         }
 
-        // Cross-option dependency warnings
-        if (DSConfig.useVanillaSpawnWeights.get() && !DSConfig.dimensionSpecificMobs.get()) {
-            warnings.add("useVanillaSpawnWeights has no effect when dimensionSpecificMobs is disabled");
+        if (DSConfig.dimensionMode.get() == DimensionMode.ALLOWLIST
+                && DSConfig.getAllowedDimensions().isEmpty()) {
+            warnings.add("dimensionMode is ALLOWLIST but allowedDimensions is empty "
+                    + "-- the mod will have no effect in any dimension");
+        }
+
+        if (DSConfig.eliteAffixesEnabled.get() && !DSConfig.eliteSpawnsEnabled.get()) {
+            warnings.add("eliteSpawns.affixesEnabled has no effect while eliteSpawns.enabled is false");
+        }
+
+        if (DSConfig.persistentMobs.get()
+                && DSConfig.initialPopulationEnabled.get()) {
+            warnings.add("persistentMobs is enabled together with initial population: "
+                    + "mobs will accumulate in every structure a player visits and never despawn. "
+                    + "This is a common cause of entity bloat on long-running worlds.");
+        }
+
+        if (DSConfig.armorPiecesMin.get() > DSConfig.armorPiecesMax.get()) {
+            warnings.add("armor.armorPiecesMin is greater than armorPiecesMax; the values will be swapped");
         }
 
         return warnings;
@@ -136,18 +136,21 @@ public class DangerousStructures {
 
     @Mod.EventBusSubscriber(modid = MOD_ID, bus = Mod.EventBusSubscriber.Bus.MOD)
     public static class ConfigEvents {
+
         @SubscribeEvent
-        public static void onConfigLoad(ModConfigEvent.Loading evt) {
-            if (evt.getConfig().getModId().equals(MOD_ID)) {
+        public static void onConfigLoad(ModConfigEvent.Loading event) {
+            if (event.getConfig().getModId().equals(MOD_ID)) {
                 DSConfig.refresh();
+                TickSpawnHandler.invalidateCaches();
                 LOGGER.info("[DangerousStructures] Config loaded");
             }
         }
 
         @SubscribeEvent
-        public static void onConfigReload(ModConfigEvent.Reloading evt) {
-            if (evt.getConfig().getModId().equals(MOD_ID)) {
+        public static void onConfigReload(ModConfigEvent.Reloading event) {
+            if (event.getConfig().getModId().equals(MOD_ID)) {
                 DSConfig.refresh();
+                TickSpawnHandler.invalidateCaches();
                 LOGGER.info("[DangerousStructures] Config reloaded");
             }
         }

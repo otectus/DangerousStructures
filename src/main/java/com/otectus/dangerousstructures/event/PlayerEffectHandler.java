@@ -21,16 +21,20 @@ public class PlayerEffectHandler {
     private static final int DARKNESS_EFFECT_DURATION_TICKS = 40;
 
     @SubscribeEvent
-    public static void onPlayerTick(TickEvent.PlayerTickEvent evt) {
-        if (evt.phase != TickEvent.Phase.END) return;
+    public static void onPlayerTick(TickEvent.PlayerTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
+
+        // Side check first: PlayerTickEvent also fires on the client, where reading a
+        // SERVER-type config value is not meaningful and can throw before the spec binds.
+        if (!(event.player instanceof ServerPlayer player)) return;
+
         if (!DSConfig.enabled.get()) return;
-        if (!(evt.player instanceof ServerPlayer player)) return;
 
         boolean darknessEnabled = DSConfig.applyDarknessEffect.get();
         boolean soundsEnabled = DSConfig.playAmbientSounds.get();
         if (!darknessEnabled && !soundsEnabled) return;
 
-        // Throttle structure checks to every 20 ticks (1 second) per player
+        // Throttle structure checks to once a second per player.
         if (player.tickCount % PLAYER_CHECK_THROTTLE_TICKS != 0) return;
 
         ServerLevel level = player.serverLevel();
@@ -38,20 +42,17 @@ public class PlayerEffectHandler {
 
         if (!StructureDetection.isInDangerousStructure(level, pos)) return;
 
-        // Apply darkness effect
         if (darknessEnabled) {
-            // Short duration (2 seconds), refreshed every second
             player.addEffect(new MobEffectInstance(
                     MobEffects.DARKNESS,
                     DARKNESS_EFFECT_DURATION_TICKS,
                     DSConfig.darknessAmplifier.get(),
-                    true,   // ambient (no particles icon flash)
+                    true,   // ambient
                     false,  // no particles
                     true    // show icon
             ));
         }
 
-        // Play ambient sounds — use player.tickCount for per-player timing
         if (soundsEnabled) {
             int interval = DSConfig.ambientSoundInterval.get();
             if (player.tickCount % interval == 0) {

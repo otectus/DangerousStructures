@@ -1,5 +1,6 @@
 package com.otectus.dangerousstructures.api;
 
+import com.otectus.dangerousstructures.spawn.DangerousStructureRegistry;
 import com.otectus.dangerousstructures.util.StructureDetection;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
@@ -11,57 +12,58 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Public API for other mods to interact with Dangerous Structures.
- * <p>
- * Use these methods to programmatically register structures as dangerous,
- * or to query whether a position is in a dangerous structure.
+ *
+ * <p>Stable across 1.2.x. Registrations made here are additive and are honoured alongside the
+ * config lists.
  */
-public class DangerousStructuresAPI {
+public final class DangerousStructuresAPI {
 
-    private static final Set<ResourceLocation> apiRegisteredStructures = ConcurrentHashMap.newKeySet();
+    private DangerousStructuresAPI() {
+    }
+
+    private static final Set<ResourceLocation> API_REGISTERED = ConcurrentHashMap.newKeySet();
 
     /**
-     * Register a structure as dangerous via the API.
-     * This is checked alongside config-based structure lists.
+     * Register a structure as dangerous.
      *
-     * @param structureId the registry ID of the structure (e.g., "mymod:my_dungeon")
+     * <p>Has no additional effect while {@code autoDetectStructures} is enabled, since every
+     * structure is already dangerous in that mode.
+     *
+     * @param structureId the registry ID of the structure, e.g. {@code "mymod:my_dungeon"}
      */
     public static void registerDangerousStructure(ResourceLocation structureId) {
-        apiRegisteredStructures.add(structureId);
-        StructureDetection.invalidateCache();
+        if (API_REGISTERED.add(structureId)) {
+            invalidate();
+        }
     }
 
     /**
-     * Unregister a structure that was previously registered via the API.
+     * Unregister a structure previously registered through this API.
      *
-     * @param structureId the registry ID of the structure
+     * <p>Does not override the config blacklist, which always wins.
      */
     public static void unregisterDangerousStructure(ResourceLocation structureId) {
-        apiRegisteredStructures.remove(structureId);
-        StructureDetection.invalidateCache();
+        if (API_REGISTERED.remove(structureId)) {
+            invalidate();
+        }
     }
 
-    /**
-     * Check if a position is inside a dangerous structure.
-     *
-     * @param level the server level
-     * @param pos   the block position to check
-     * @return true if the position is inside a dangerous structure
-     */
+    /** Whether a position is inside a dangerous structure. */
     public static boolean isPositionDangerous(ServerLevel level, BlockPos pos) {
         return StructureDetection.isInDangerousStructure(level, pos);
     }
 
-    /**
-     * Get all API-registered dangerous structure IDs (unmodifiable view).
-     */
+    /** All structure IDs registered through this API. */
     public static Set<ResourceLocation> getApiRegisteredStructures() {
-        return Collections.unmodifiableSet(apiRegisteredStructures);
+        return Collections.unmodifiableSet(API_REGISTERED);
     }
 
     /**
-     * Internal: used by StructureDetection to include API-registered structures.
+     * There is one cache of the dangerous-structure set, so one invalidation reaches every
+     * consumer. Before 1.2.0 there were two independent caches and this method only cleared
+     * one of them, so API registrations never reached the spawner.
      */
-    public static Set<ResourceLocation> getRegisteredStructuresInternal() {
-        return Collections.unmodifiableSet(apiRegisteredStructures);
+    private static void invalidate() {
+        DangerousStructureRegistry.invalidate();
     }
 }

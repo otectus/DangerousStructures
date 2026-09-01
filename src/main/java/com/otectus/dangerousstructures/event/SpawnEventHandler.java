@@ -1,8 +1,10 @@
 package com.otectus.dangerousstructures.event;
 
 import com.otectus.dangerousstructures.DangerousStructures;
+import com.otectus.dangerousstructures.compat.BossGuard;
 import com.otectus.dangerousstructures.config.DSConfig;
-import com.otectus.dangerousstructures.util.MobEnhancer;
+import com.otectus.dangerousstructures.spawn.MobFactory;
+import com.otectus.dangerousstructures.util.DSTags;
 import com.otectus.dangerousstructures.util.StructureDetection;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.Difficulty;
@@ -15,72 +17,78 @@ import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
+/**
+ * Intercepts the vanilla spawn path so hostile mobs ignore light level and time of day
+ * inside dangerous structures.
+ *
+ * <p>These events fire on every spawn attempt near every player, so the checks are ordered
+ * cheapest-first: entity category and spawn type are field comparisons, config reads involve
+ * a lock, and structure detection touches a chunk.
+ */
 @Mod.EventBusSubscriber(modid = DangerousStructures.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public class SpawnEventHandler {
 
     @SubscribeEvent(priority = EventPriority.HIGH)
-    public static void onSpawnPlacementCheck(MobSpawnEvent.SpawnPlacementCheck evt) {
+    public static void onSpawnPlacementCheck(MobSpawnEvent.SpawnPlacementCheck event) {
+        if (event.getEntityType().getCategory() != MobCategory.MONSTER) return;
+        if (event.getSpawnType() != MobSpawnType.NATURAL) return;
         if (!DSConfig.enabled.get()) return;
-        if (evt.getLevel().getLevel().getDifficulty() == Difficulty.PEACEFUL) return;
-        if (evt.getEntityType().getCategory() != MobCategory.MONSTER) return;
-        if (evt.getSpawnType() != MobSpawnType.NATURAL) return;
-        if (!DSConfig.isEntityAllowed(evt.getEntityType())) return;
+        if (event.getLevel().getLevel().getDifficulty() == Difficulty.PEACEFUL) return;
+        if (!BossGuard.isSelectable(event.getEntityType())) return;
 
-        if (StructureDetection.isInDangerousStructure(evt.getLevel(), evt.getPos())) {
-            evt.setResult(Event.Result.ALLOW);
+        if (StructureDetection.isInDangerousStructure(event.getLevel(), event.getPos())) {
+            event.setResult(Event.Result.ALLOW);
 
             if (DSConfig.isDebugEnabled()) {
                 DangerousStructures.LOGGER.info("[DangerousStructures] Forced placement of {} at {}",
-                        evt.getEntityType().getDescriptionId(), evt.getPos());
+                        event.getEntityType().getDescriptionId(), event.getPos());
             }
         }
     }
 
     @SubscribeEvent(priority = EventPriority.HIGH)
-    public static void onPositionCheck(MobSpawnEvent.PositionCheck evt) {
+    public static void onPositionCheck(MobSpawnEvent.PositionCheck event) {
+        if (event.getEntity().getType().getCategory() != MobCategory.MONSTER) return;
+        if (event.getSpawnType() != MobSpawnType.NATURAL) return;
         if (!DSConfig.enabled.get()) return;
-        if (evt.getLevel().getLevel().getDifficulty() == Difficulty.PEACEFUL) return;
-        if (evt.getEntity().getType().getCategory() != MobCategory.MONSTER) return;
-        if (evt.getSpawnType() != MobSpawnType.NATURAL) return;
-        if (!DSConfig.isEntityAllowed(evt.getEntity().getType())) return;
+        if (event.getLevel().getLevel().getDifficulty() == Difficulty.PEACEFUL) return;
+        if (!BossGuard.isSelectable(event.getEntity().getType())) return;
 
-        BlockPos pos = BlockPos.containing(evt.getX(), evt.getY(), evt.getZ());
-        if (StructureDetection.isInDangerousStructure(evt.getLevel(), pos)) {
-            evt.setResult(Event.Result.ALLOW);
+        BlockPos pos = BlockPos.containing(event.getX(), event.getY(), event.getZ());
+        if (StructureDetection.isInDangerousStructure(event.getLevel(), pos)) {
+            event.setResult(Event.Result.ALLOW);
 
             if (DSConfig.isDebugEnabled()) {
                 DangerousStructures.LOGGER.info("[DangerousStructures] Forced spawn of {} at {}",
-                        evt.getEntity().getType().getDescriptionId(), pos);
+                        event.getEntity().getType().getDescriptionId(), pos);
             }
         }
     }
 
     /**
-     * Apply enhancements (armor, fire immunity) to hostile mobs spawned inside dangerous structures.
-     * Only fires for event-intercepted spawns; periodic/initial spawns are tagged and skipped.
+     * Enhance hostile mobs that spawned inside a dangerous structure through the normal
+     * vanilla path.
+     *
+     * <p>Mobs created by this mod are tagged before this event fires and are skipped here, so
+     * enhancements are applied exactly once. Elites now roll on this path too; in v1.1.1 they
+     * only rolled on the mod's own spawner, so turning off periodic spawning silently turned
+     * off elites as well.
      */
     @SubscribeEvent(priority = EventPriority.HIGH)
-    public static void onFinalizeSpawn(MobSpawnEvent.FinalizeSpawn evt) {
+    public static void onFinalizeSpawn(MobSpawnEvent.FinalizeSpawn event) {
+        Mob mob = event.getEntity();
+        if (mob.getType().getCategory() != MobCategory.MONSTER) return;
+        if (event.getSpawnType() != MobSpawnType.NATURAL) return;
         if (!DSConfig.enabled.get()) return;
-        if (evt.getLevel().getLevel().getDifficulty() == Difficulty.PEACEFUL) return;
-        if (evt.getEntity().getType().getCategory() != MobCategory.MONSTER) return;
-        if (evt.getSpawnType() != MobSpawnType.NATURAL) return;
-        if (!DSConfig.isEntityAllowed(evt.getEntity().getType())) return;
+        if (event.getLevel().getLevel().getDifficulty() == Difficulty.PEACEFUL) return;
 
-        // Skip mobs already being enhanced by the periodic/initial spawner
-        if (evt.getEntity().getTags().contains("ds_periodic")) return;
+        // Already handled by this mod's own spawner.
+        if (DSTags.isModSpawned(mob)) return;
+        if (!BossGuard.mayEnhance(mob)) return;
 
-        BlockPos pos = evt.getEntity().blockPosition();
-        if (StructureDetection.isInDangerousStructure(evt.getLevel(), pos)) {
-            Mob mob = evt.getEntity();
+        BlockPos pos = mob.blockPosition();
+        if (!StructureDetection.isInDangerousStructure(event.getLevel(), pos)) return;
 
-            if (DSConfig.armorEnabled.get()) {
-                MobEnhancer.applyRandomArmor(mob, evt.getLevel().getRandom());
-            }
-
-            if (DSConfig.fireImmunity.get()) {
-                MobEnhancer.applyFireResistance(mob);
-            }
-        }
+        MobFactory.applyEnhancements(mob, event.getLevel().getRandom());
     }
 }

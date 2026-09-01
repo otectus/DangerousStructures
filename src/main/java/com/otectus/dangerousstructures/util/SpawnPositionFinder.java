@@ -5,40 +5,99 @@ import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
  * Position-finding utilities for spawn placement within structures.
+ *
+ * <p>{@link #isValidFloor} is the single definition of "a mob may stand here". Before 1.2.0
+ * the same six predicates were copy-pasted into three places and had already drifted apart --
+ * the pack-member search silently omitted the sky check, so pack members could land on roofs
+ * that the leader was rejected from.
  */
-public class SpawnPositionFinder {
+public final class SpawnPositionFinder {
 
-    public static final int INITIAL_POPULATION_SCAN_ATTEMPTS = 50;
-    public static final int NEARBY_FLOOR_MAX_RETRIES = 8;
-    public static final int PACK_SEARCH_RADIUS = 4;
+    private SpawnPositionFinder() {
+    }
 
     /**
-     * Find a valid floor position near the given origin, within the given radius.
+     * Whether a mob may stand at {@code pos}.
+     *
+     * <p>The chunk guard is load-bearing: a structure bounding box routinely spans chunks that
+     * are not currently loaded, and {@code ServerLevel#getBlockState} on an unloaded chunk
+     * force-loads it synchronously on the server thread. {@code hasChunkAt} does not.
      */
-    public static BlockPos findNearbyFloor(ServerLevel level, BlockPos origin, RandomSource random, int radius) {
-        for (int i = 0; i < NEARBY_FLOOR_MAX_RETRIES; i++) {
+    public static boolean isValidFloor(ServerLevel level, BlockPos pos, boolean allowSkyExposed) {
+        if (!isChunkLoaded(level, pos.getX(), pos.getZ())) return false;
+        return isValidFloorUnchecked(level, pos, allowSkyExposed);
+    }
+
+    /** Whether the full chunk containing these block coordinates is loaded. */
+    private static boolean isChunkLoaded(ServerLevel level, int x, int z) {
+        return level.getChunkSource().hasChunk(x >> 4, z >> 4);
+    }
+
+    /** Caller has already confirmed the chunk is loaded. */
+    private static boolean isValidFloorUnchecked(ServerLevel level, BlockPos pos, boolean allowSkyExposed) {
+        BlockPos below = pos.below();
+        if (!level.getBlockState(below).isFaceSturdy(level, below, Direction.UP)) return false;
+        if (!level.getBlockState(pos).isAir()) return false;
+        if (!level.getBlockState(pos.above()).isAir()) return false;
+
+        // Hazard avoidance.
+        if (level.getFluidState(below).is(FluidTags.LAVA)) return false;
+        if (level.getFluidState(pos).is(FluidTags.WATER)) return false;
+
+        if (!allowSkyExposed && level.canSeeSky(pos)) return false;
+        return true;
+    }
+
+    /**
+     * Scan one column top-down and append every valid floor to {@code out}.
+     *
+     * <p>Bounded in two directions: {@code maxScanHeight} caps how far down we look and
+     * {@code maxFloors} caps how many hits we keep. A 200-block-tall bounding box previously
+     * cost a full-height scan on every attempt.
+     */
+    public static void collectColumnFloors(ServerLevel level, BoundingBox bb, int x, int z,
+                                           boolean allowSkyExposed, int maxScanHeight, int maxFloors,
+                                           List<BlockPos> out) {
+        // One guard for the whole column: every position in it shares the same chunk.
+        if (!isChunkLoaded(level, x, z)) return;
+
+        int top = Math.min(bb.maxY(), level.getMaxBuildHeight() - 1);
+        int bottom = Math.max(bb.minY(), level.getMinBuildHeight());
+        if (top < bottom) return;
+
+        int scanned = 0;
+        int found = 0;
+        for (int y = top; y >= bottom && scanned < maxScanHeight && found < maxFloors; y--, scanned++) {
+            BlockPos candidate = new BlockPos(x, y, z);
+            if (isValidFloorUnchecked(level, candidate, allowSkyExposed)) {
+                out.add(candidate);
+                found++;
+            }
+        }
+    }
+
+    /**
+     * Find a valid floor near {@code origin}, used to place the second and later members of a pack.
+     */
+    public static BlockPos findNearbyFloor(ServerLevel level, BlockPos origin, RandomSource random,
+                                           int radius, boolean allowSkyExposed, int retries) {
+        for (int i = 0; i < retries; i++) {
             int dx = random.nextIntBetweenInclusive(-radius, radius);
             int dz = random.nextIntBetweenInclusive(-radius, radius);
             BlockPos candidate = new BlockPos(origin.getX() + dx, origin.getY(), origin.getZ() + dz);
 
-            // Check the Y level and one above/below
             for (int dy = -1; dy <= 1; dy++) {
                 BlockPos pos = candidate.offset(0, dy, 0);
-                BlockPos below = pos.below();
-                if (level.getBlockState(below).isFaceSturdy(level, below, Direction.UP)
-                        && level.getBlockState(pos).isAir()
-                        && level.getBlockState(pos.above()).isAir()
-                        && !level.getFluidState(below).is(FluidTags.LAVA)
-                        && !level.getFluidState(pos).is(FluidTags.WATER)) {
+                if (isValidFloor(level, pos, allowSkyExposed)) {
                     return pos;
                 }
             }
@@ -48,8 +107,10 @@ public class SpawnPositionFinder {
 
     /**
      * Select well-distributed positions from the candidate pool.
-     * Round-robins across structure pieces, picking the farthest candidate from
-     * already-selected positions within each piece.
+     *
+     * <p>Round-robins across structure pieces, and within each piece picks the candidate
+     * furthest from everything already selected, so an initial population spreads through a
+     * structure instead of clustering in one room.
      */
     public static List<BlockPos> selectDistributedPositions(
             List<BlockPos> candidates, List<Integer> pieceIndices,
@@ -59,7 +120,6 @@ public class SpawnPositionFinder {
             return new ArrayList<>(candidates);
         }
 
-        // Group candidate indices by piece
         Map<Integer, List<Integer>> byPiece = new HashMap<>();
         for (int i = 0; i < candidates.size(); i++) {
             byPiece.computeIfAbsent(pieceIndices.get(i), k -> new ArrayList<>()).add(i);
@@ -67,15 +127,16 @@ public class SpawnPositionFinder {
 
         List<BlockPos> selected = new ArrayList<>();
         List<Integer> pieceKeys = new ArrayList<>(byPiece.keySet());
-        Collections.shuffle(pieceKeys, new java.util.Random(random.nextLong()));
+        shuffle(pieceKeys, random);
 
         int piecePtr = 0;
         while (selected.size() < targetCount && !pieceKeys.isEmpty()) {
-            int pieceKey = pieceKeys.get(piecePtr % pieceKeys.size());
+            int slot = piecePtr % pieceKeys.size();
+            int pieceKey = pieceKeys.get(slot);
             List<Integer> pieceCandidates = byPiece.get(pieceKey);
 
             if (pieceCandidates.isEmpty()) {
-                pieceKeys.remove(piecePtr % pieceKeys.size());
+                pieceKeys.remove(slot);
                 continue;
             }
 
@@ -83,7 +144,6 @@ public class SpawnPositionFinder {
             if (selected.isEmpty()) {
                 bestIdx = pieceCandidates.remove(random.nextInt(pieceCandidates.size()));
             } else {
-                // Pick the candidate farthest from all already-selected positions
                 int bestListIdx = 0;
                 double bestMinDist = -1;
                 for (int li = 0; li < pieceCandidates.size(); li++) {
@@ -106,5 +166,15 @@ public class SpawnPositionFinder {
         }
 
         return selected;
+    }
+
+    /** Fisher-Yates over {@link RandomSource}, avoiding a {@code java.util.Random} allocation per call. */
+    private static void shuffle(List<Integer> list, RandomSource random) {
+        for (int i = list.size() - 1; i > 0; i--) {
+            int j = random.nextInt(i + 1);
+            Integer tmp = list.get(i);
+            list.set(i, list.get(j));
+            list.set(j, tmp);
+        }
     }
 }

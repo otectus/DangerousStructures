@@ -89,6 +89,7 @@ public class SpawnEventHandler {
         BlockPos pos = mob.blockPosition();
         if (!StructureDetection.isInDangerousStructure(event.getLevel(), pos)) return;
 
-        MobFactory.applyEnhancements(mob, event.getLevel().getRandom());
+        MobFactory.applyEnhancements(mob, event.getLevel().getRandom(),
+                DSConfig.eliteSpawnChance.get());
     }
 }

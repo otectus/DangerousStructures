@@ -1,0 +1,10 @@
+{
+  "structures": ["minecraft:ancient_city"],
+  "priority": 20,
+  "spawn_cap": 20,
+  "spawn_interval": 120,
+  "elite_chance": 0.15,
+  "max_pack_size": 6,
+  "initial_population_min": 8,
+  "initial_population_max": 14
+}

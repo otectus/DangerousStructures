@@ -2,6 +2,8 @@ package com.otectus.dangerousstructures.spawn;
 
 import com.otectus.dangerousstructures.DangerousStructures;
 import com.otectus.dangerousstructures.config.DSConfig;
+import com.otectus.dangerousstructures.profile.ProfileManager;
+import com.otectus.dangerousstructures.profile.ResolvedProfile;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
@@ -227,7 +229,11 @@ public final class StructureIndex {
                     continue;
                 }
 
-                ActiveStructure created = new ActiveStructure(structureId, structure, start, startChunkPos);
+                ResolvedProfile profile = ProfileManager.resolve(registry, structure, structureId);
+                if (!profile.isEnabled()) continue;
+
+                ActiveStructure created =
+                        new ActiveStructure(structureId, structure, start, startChunkPos, profile);
                 index.active.put(key, created);
                 index.link(chunkPos, created);
 

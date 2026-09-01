@@ -9,6 +9,9 @@ import com.otectus.dangerousstructures.config.DSConfig;
 import com.otectus.dangerousstructures.data.PopulationTracker;
 import com.otectus.dangerousstructures.elite.EliteAffix;
 import com.otectus.dangerousstructures.event.TickSpawnHandler;
+import com.otectus.dangerousstructures.profile.ProfileManager;
+import com.otectus.dangerousstructures.profile.ResolvedProfile;
+import com.otectus.dangerousstructures.profile.StructureProfile;
 import com.otectus.dangerousstructures.spawn.ActiveStructure;
 import com.otectus.dangerousstructures.spawn.SpawnStats;
 import com.otectus.dangerousstructures.spawn.StructureIndex;
@@ -32,6 +35,7 @@ import net.minecraft.world.level.levelgen.structure.StructureStart;
 import net.minecraft.world.phys.AABB;
 
 import java.util.ArrayList;
+import java.util.Map;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -64,6 +68,7 @@ public class DSCommand {
                 .then(Commands.literal("validate").executes(ctx -> validateConfig(ctx.getSource())))
                 .then(Commands.literal("compat").executes(ctx -> showCompat(ctx.getSource())))
                 .then(Commands.literal("affixes").executes(ctx -> listAffixes(ctx.getSource())))
+                .then(Commands.literal("profile").executes(ctx -> showProfile(ctx.getSource())))
                 .then(Commands.literal("spawn").executes(ctx -> forceSpawn(ctx.getSource())))
                 .then(Commands.literal("purge")
                         .executes(ctx -> purge(ctx.getSource(), 64))
@@ -347,6 +352,73 @@ public class DSCommand {
                     disabled ? ChatFormatting.GRAY : ChatFormatting.WHITE);
         }
         return 1;
+    }
+
+    /** Show which datapack profiles apply where the player is standing, and the merged result. */
+    private static int showProfile(CommandSourceStack source) {
+        if (source.getEntity() == null) {
+            source.sendFailure(Component.literal("This command must be run by a player"));
+            return 0;
+        }
+
+        ServerLevel level = source.getLevel();
+        BlockPos pos = BlockPos.containing(source.getPosition());
+
+        line(source, "=== Structure Profile ===", ChatFormatting.GOLD);
+        line(source, ProfileManager.profileCount() + " profile(s) loaded from datapacks.",
+                ChatFormatting.GRAY);
+
+        StructureStart start = StructureDetection.findDangerousStructureAt(level, pos);
+        if (start == null) {
+            line(source, "You are not inside a dangerous structure.", ChatFormatting.YELLOW);
+            return 1;
+        }
+
+        Registry<Structure> registry = level.registryAccess().registryOrThrow(Registries.STRUCTURE);
+        var keyOpt = registry.getResourceKey(start.getStructure());
+        if (keyOpt.isEmpty()) {
+            line(source, "Structure is not registered.", ChatFormatting.RED);
+            return 0;
+        }
+        net.minecraft.resources.ResourceLocation structureId = keyOpt.get().location();
+        line(source, "Structure: " + structureId, ChatFormatting.YELLOW);
+
+        Map<net.minecraft.resources.ResourceLocation, StructureProfile> matching =
+                ProfileManager.matchingProfiles(registry, start.getStructure(), structureId);
+        if (matching.isEmpty()) {
+            line(source, "No profile matches; every value comes from the config.", ChatFormatting.GRAY);
+            return 1;
+        }
+
+        line(source, "Matching profiles (highest priority wins per field):");
+        for (var entry : matching.entrySet()) {
+            line(source, "  " + entry.getKey() + " (priority " + entry.getValue().priority() + ")",
+                    ChatFormatting.WHITE);
+        }
+
+        ResolvedProfile resolved =
+                ProfileManager.resolve(registry, start.getStructure(), structureId);
+        line(source, "Effective values:", ChatFormatting.GOLD);
+        line(source, "  enabled: " + resolved.isEnabled());
+        line(source, "  spawn cap: " + resolved.spawnCapOrDefault()
+                + describeSource(resolved.spawnCap().isPresent()));
+        line(source, "  spawn interval: " + resolved.spawnIntervalOrDefault()
+                + describeSource(resolved.spawnInterval().isPresent()));
+        line(source, "  max pack size: " + resolved.maxPackSizeOrDefault()
+                + describeSource(resolved.maxPackSize().isPresent()));
+        line(source, "  elite chance: " + resolved.eliteChanceOrDefault()
+                + describeSource(resolved.eliteChance().isPresent()));
+        line(source, "  open air: " + resolved.openAirOrDefault()
+                + describeSource(resolved.openAir().isPresent()));
+        line(source, "  initial population: " + resolved.initialPopulationMinOrDefault()
+                + "-" + resolved.initialPopulationMaxOrDefault());
+        line(source, "  mob pool entries: " + resolved.mobs().size()
+                + (resolved.hasMobPool() ? " (overrides structure and biome lists)" : ""));
+        return 1;
+    }
+
+    private static String describeSource(boolean fromProfile) {
+        return fromProfile ? " (from profile)" : " (from config)";
     }
 
     private static int showSpawnStats(CommandSourceStack source) {

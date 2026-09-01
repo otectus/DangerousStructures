@@ -4,6 +4,7 @@ import com.otectus.dangerousstructures.DangerousStructures;
 import com.otectus.dangerousstructures.config.DSConfig;
 import com.otectus.dangerousstructures.config.DSEnums.OpenAirMode;
 import com.otectus.dangerousstructures.data.PopulationTracker;
+import com.otectus.dangerousstructures.profile.ResolvedProfile;
 import com.otectus.dangerousstructures.util.SpawnPositionFinder;
 import com.otectus.dangerousstructures.util.MobSelector;
 import net.minecraft.core.BlockPos;
@@ -34,9 +35,10 @@ public final class StructureSpawner {
     // ------------------------------------------------------------------ periodic
 
     public static void runPeriodic(ServerLevel level, ActiveStructure active) {
+        ResolvedProfile profile = active.profile;
         Difficulty difficulty = level.getDifficulty();
         int cap = SpawnMath.effectiveCap(
-                DSConfig.periodicSpawnCap.get(),
+                profile.spawnCapOrDefault(),
                 capMultiplier(difficulty),
                 DSConfig.scaleCapByStructureSize.get(),
                 active.bounds.getXSpan(), active.bounds.getZSpan(),
@@ -51,7 +53,7 @@ public final class StructureSpawner {
 
         SpawnStats.attempt();
         RandomSource random = level.getRandom();
-        boolean allowSky = allowSkyExposed(level);
+        boolean allowSky = allowSkyExposed(level, profile);
         int maxAttempts = DSConfig.maxPositionAttempts.get();
         int minPlayerDistSq = DSConfig.minPlayerDistance.get() * DSConfig.minPlayerDistance.get();
 
@@ -64,10 +66,10 @@ public final class StructureSpawner {
             }
 
             MobSpawnSettings.SpawnerData data = MobSelector.pickForStructure(
-                    level, active.structure, active.start, spawnPos, random);
+                    level, active.structure, active.start, spawnPos, random, profile);
             if (data == null) continue;
 
-            int packSize = rollPackSize(data, random);
+            int packSize = rollPackSize(data, random, profile.maxPackSizeOrDefault());
             int spawned = 0;
 
             for (int i = 0; i < packSize && (existing + spawned) < cap; i++) {
@@ -77,7 +79,8 @@ public final class StructureSpawner {
                         DSConfig.packSearchRadius.get(), allowSky, DSConfig.nearbyFloorRetries.get());
                 if (packPos == null) continue;
 
-                Mob mob = MobFactory.spawn(level, data.type, packPos, random);
+                Mob mob = MobFactory.spawn(level, data.type, packPos, random,
+                        profile.eliteChanceOrDefault());
                 if (mob != null) spawned++;
             }
 
@@ -107,11 +110,12 @@ public final class StructureSpawner {
             return;
         }
 
+        ResolvedProfile profile = active.profile;
         RandomSource random = level.getRandom();
-        boolean allowSky = allowSkyExposed(level);
+        boolean allowSky = allowSkyExposed(level, profile);
 
-        int min = DSConfig.initialPopulationMin.get();
-        int max = DSConfig.initialPopulationMax.get();
+        int min = profile.initialPopulationMinOrDefault();
+        int max = profile.initialPopulationMaxOrDefault();
         if (min > max) {
             int tmp = min;
             min = max;
@@ -162,9 +166,10 @@ public final class StructureSpawner {
         int spawned = 0;
         for (BlockPos pos : chosen) {
             MobSpawnSettings.SpawnerData data = MobSelector.pickForStructure(
-                    level, active.structure, active.start, pos, random);
+                    level, active.structure, active.start, pos, random, profile);
             if (data == null) continue;
-            if (MobFactory.spawn(level, data.type, pos, random) != null) spawned++;
+            if (MobFactory.spawn(level, data.type, pos, random,
+                    profile.eliteChanceOrDefault()) != null) spawned++;
         }
 
         if (spawned > 0) {
@@ -199,9 +204,8 @@ public final class StructureSpawner {
         return floors.get(random.nextInt(floors.size()));
     }
 
-    private static int rollPackSize(MobSpawnSettings.SpawnerData data, RandomSource random) {
+    private static int rollPackSize(MobSpawnSettings.SpawnerData data, RandomSource random, int maxPack) {
         if (!DSConfig.packSpawning.get()) return 1;
-        int maxPack = DSConfig.maxPackSize.get();
         int lo = Math.max(1, data.minCount);
         int hi = Math.max(lo, Math.min(data.maxCount, maxPack));
         return lo >= hi ? lo : random.nextIntBetweenInclusive(lo, hi);
@@ -235,8 +239,8 @@ public final class StructureSpawner {
      * default so existing worlds do not change, but it is the first setting to revisit on a
      * pack built mostly of surface structures.
      */
-    private static boolean allowSkyExposed(ServerLevel level) {
-        OpenAirMode mode = DSConfig.openAirSpawns.get();
+    private static boolean allowSkyExposed(ServerLevel level, ResolvedProfile profile) {
+        OpenAirMode mode = profile.openAirOrDefault();
         return switch (mode) {
             case ALWAYS -> true;
             case NIGHT_ONLY -> level.isNight();

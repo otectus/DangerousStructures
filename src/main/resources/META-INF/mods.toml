@@ -1,15 +1,22 @@
 modLoader="javafml"
 loaderVersion="[47,)"
 license="GPL-3.0-only"
+issueTrackerURL="https://github.com/Otectus/Dangerous-Structures/issues"
 
 [[mods]]
 modId="dangerousstructures"
 version="${mod_version}"
 displayName="Dangerous Structures"
 authors="Otectus"
+displayURL="https://github.com/Otectus/Dangerous-Structures"
+# The mod is server-side only: it registers nothing and sends no packets, so a client
+# without it can join a server that has it. Without this, Forge's channel check rejects
+# those clients and the "no client download required" promise is false.
+displayTest="IGNORE_SERVER_VERSION"
 description='''
-Forces hostile mob spawns inside selected structures as if light level is 0, regardless of time or light.
-Structures become permanent mob hotbeds — villages, temples, fortresses, etc. spawn hostiles around the clock.
+Turns generated structures into permanent mob hotbeds. Hostile mobs spawn inside them
+regardless of light level or time of day, wearing randomized armor, with optional elite
+variants. Works with vanilla and modded structures. Villages are excluded by default.
 '''
 
 [[dependencies.dangerousstructures]]

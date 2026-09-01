@@ -1,5 +1,137 @@
 # Changelog
 
+## [1.2.0] - 2026-09-01
+
+A performance and correctness release. The mod is now cheap enough to run in a heavily modded
+pack, and several long-standing spawn bugs are fixed. It also adds a datapack profile system,
+elite affixes, and a compatibility layer for mods that overlap with what this one does.
+
+### Migration notes
+
+Three defaults changed deliberately. Existing configs keep whatever they already have; new
+configs get the new defaults.
+
+- **`periodicSpawning.sunlightImmunity` / `fireImmunity` is now `periodicSpawning.fireMode`.**
+  The new default is `SUNLIGHT_ONLY`, which stops undead burning in daylight but leaves lava,
+  fire and Fire Aspect fully effective. Set `fireMode = "FULL_FIRE_RESISTANCE"` to restore the
+  1.1.x behaviour. Configs from 1.1.0 that still use the old `sunlightImmunity` key are ignored
+  silently, because Forge drops unknown config entries before the mod can see them.
+- **`armor.armorOverwriteExisting` defaults to `false`.** Armor now fills only empty slots, so
+  vanilla hard-difficulty enchanted gear and equipment applied by other mods survives. Previously
+  it was always overwritten with unenchanted replacements. Mobs will visibly carry less
+  mod-applied armor as a result; this is the bug fix, not a nerf.
+- **`other.dimensionMode` defaults to `DENYLIST`.** Modded dimensions are now active without
+  configuration. Set `dimensionMode = "ALLOWLIST"` to restore the old
+  overworld/nether/end-only behaviour.
+
+Everything else keeps its 1.1.1 behaviour by default, including the armor tier and piece counts.
+
+### Performance
+
+- **Structure discovery no longer runs every tick.** The main loop could never take its
+  early-return because initial population defaults to enabled, so it rescanned every loaded
+  chunk against every registered structure 20 times a second. In a pack with 45 structure mods
+  that is tens of thousands of structure-manager lookups per player per tick. Discovery is now
+  driven by chunk-watch events and drained with a per-tick budget.
+- Chunk indexing reads `ChunkAccess#getAllReferences` (typically 0-3 entries) instead of asking
+  about every registered structure, and rejects most chunks outright with
+  `hasAnyStructureReferences`.
+- Point-in-structure tests use `startsForStructure(ChunkPos, Predicate)` -- one chunk read
+  rather than a loop over the whole structure registry. This runs on every vanilla spawn attempt.
+- Spawn position scans no longer force-load chunks. They now check the chunk is loaded first,
+  are clamped to world height, and stop after a configurable scan depth and hit count. A tall
+  structure previously cost thousands of block reads per spawn cycle.
+- Structure piece weighting is computed once per structure instead of re-summed on every attempt.
+- Per-structure spawn schedules replace the single global timer, spreading load across ticks.
+
+### Bug fixes
+
+- **Spawn interval jitter was one-sided.** It could only ever lengthen the interval, despite the
+  config documenting a two-sided spread. Now genuinely +/-25%, with a regression test.
+- **The night spawn boost read the overworld clock for every dimension.** It now reads the
+  dimension being processed, so it correctly never applies in the Nether or the End.
+- **Population tracking was dimension-blind and session-only.** It was keyed on a bounding-box
+  corner with no dimension, so structures at matching coordinates in different dimensions
+  suppressed each other, and every server restart repopulated every structure. It is now keyed
+  per dimension by structure id and origin chunk, and can persist to the world.
+- **Pack members could spawn on rooftops the pack leader was rejected from**, because the
+  nearby-floor search omitted the sky check the main scan applied. All three position searches
+  now share one predicate.
+- **Water mobs could spawn on dry land** and **tall mobs could suffocate inside ceilings**.
+  Placement type and collision are now validated before a mob is added.
+- **Armor overwrote existing equipment**, including vanilla enchanted hard-difficulty gear.
+- **Elites never rolled on the vanilla spawn path**, so disabling periodic spawning silently
+  disabled elites entirely.
+- **Elite damage did nothing for skeletons, creepers and other ranged or explosive mobs**,
+  because they have no attack-damage attribute. It is applied to outgoing damage instead.
+- **API registrations only invalidated half the mod.** There were two independent caches of the
+  dangerous-structure set; there is now one.
+- **`/ds debug` with no argument failed** despite being documented as `[on/off]`. It now reports
+  the current state.
+- Elite XP is dropped as orbs instead of being handed directly to the player, so it respects the
+  normal XP rules and works with mods such as Clumps.
+- `mods.toml` was missing `displayTest`, so clients without the mod were rejected from servers
+  running it, contradicting the advertised server-side-only support.
+
+### Compatibility
+
+- **Boss guard.** Selecting from every monster-category entity type is safe in vanilla but not
+  in a pack with a dozen boss mods. Three layers now apply: the datapack-editable entity tag
+  `#dangerousstructures:never_spawn`, a max-health threshold that catches unknown modded bosses,
+  and a `canSummon` check. Ships with defaults covering Cataclysm, Bosses of Mass Destruction,
+  Mowzie's Mobs, Ice and Fire and others.
+- **Elite stats use attribute modifiers with stable UUIDs** instead of rewriting base values, so
+  they compose with Apotheosis, ApothicAttributes, Scaling Health and similar rather than
+  destroying their work.
+- **Startup conflict detection** for Apotheosis, Adaptive Performance Tweaks (Spawn), Anti Mob
+  Farm, Respawning Structures, Mob Sunscreen and Structure Essentials, reported in the log and
+  through `/ds compat`. The policy is to log and stand down, never to fight another mod.
+- With Apotheosis installed, the elite system stands down by default, since Apotheosis already
+  produces named, glowing, geared elites at a higher rate. Override with
+  `eliteSpawns.compatMode`.
+- **Spawns vetoed by other mods are counted** and shown in `/ds spawns`. Spawn limiters cancel
+  through the same event this mod fires, and before 1.2.0 that was invisible -- the mod simply
+  appeared not to work.
+- A new `#dangerousstructures:never_enhance` tag marks mobs that may spawn but should not be
+  given armor or elite status.
+
+### New features
+
+- **Structure profiles.** Datapack JSON at
+  `data/<namespace>/dangerousstructures/profiles/*.json` can override spawn cap, interval, pack
+  size, elite chance, open-air behaviour, initial population size, and the mob pool itself, per
+  structure or per structure tag. Profiles merge by priority, reload with `/reload`, and report
+  their own mistakes in the log. Examples are in `examples/profiles/`.
+- **Structure-native mob pools.** The mod now reads a structure's own declared spawn list, which
+  is how vanilla makes nether fortresses favour blazes and wither skeletons. Modded structures
+  get the mobs their authors intended, with no configuration. Forge structure modifiers are
+  respected.
+- **Elite affixes.** Eleven named affixes with distinct effects: Vigorous, Brutal, Swift,
+  Armored, Unyielding, Regenerating, Resilient, Blazing, Venomous, Withering and Volatile.
+  Weighted selection without replacement, configurable count, blacklistable individually.
+  Off by default.
+- **Elite loot.** Elites killed by a player roll a loot table, overridable by datapack at
+  `dangerousstructures:entities/elite_bonus`.
+- **Open-air spawn control.** `openAirSpawns` chooses whether sky-exposed positions are usable:
+  `NEVER` (the previous behaviour), `NIGHT_ONLY` or `ALWAYS`. Under `NEVER`, open-air structures
+  such as villages, outposts and surface towns receive no periodic spawns at all -- worth knowing
+  if your pack is mostly surface structures.
+- **World-persistent population memory**, so structures are not repopulated after every restart.
+- New commands: `/ds why` (explains why spawning is or is not happening where you stand),
+  `/ds profile`, `/ds compat`, `/ds affixes`, `/ds spawn`, `/ds purge`, `/ds forget`.
+
+### Internal
+
+- `TickSpawnHandler` went from 594 lines to a ~160-line dispatcher. The create-place-enhance-spawn
+  chain, the column scan and the piece-weighting roll were each copy-pasted in two places; the
+  duplication is what produced the rooftop pack-member bug, and it is now gone.
+- Spawn timing and cap arithmetic take primitives instead of reading config statics, which is
+  what makes them unit-testable.
+- Test suite grew from 5 tests to 49, covering jitter bounds, cap scaling, piece weighting,
+  affix selection, elite naming, population persistence round-trips, and profile parsing.
+- Removed the dead datagen run configuration and generated-resources source directory, which
+  referenced a provider that never existed.
+
 ## [1.1.1] - 2026-03-26
 
 ### Bug Fixes

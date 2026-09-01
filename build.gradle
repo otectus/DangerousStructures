@@ -21,6 +21,10 @@ java.toolchain.languageVersion = JavaLanguageVersion.of(17)
 minecraft {
     mappings channel: project.mapping_channel, version: project.mapping_version
 
+    // Without this the IDE run configs launch with an unexpanded ${mod_version}
+    // placeholder in mods.toml and the mod fails to load.
+    copyIdeResources = true
+
     runs {
         client {
             workingDirectory project.file('run')
@@ -46,29 +50,19 @@ minecraft {
             }
         }
 
-        data {
-            workingDirectory project.file('run')
-
-            property 'forge.logging.console.level', 'info'
-
-            args '--mod', project.mod_id, '--all', '--output', file('src/generated/resources/'), '--existing', file('src/main/resources/')
-
-            mods {
-                "${project.mod_id}" {
-                    source sourceSets.main
-                }
-            }
-        }
     }
 }
 
 processResources {
+    // Without declaring the version as an input, Gradle considers this task up to date after a
+    // version bump (mods.toml itself has not changed) and ships a jar whose filename and
+    // metadata disagree.
+    inputs.property 'mod_version', project.mod_version
+
     filesMatching('META-INF/mods.toml') {
         expand 'mod_version': project.mod_version
     }
 }
-
-sourceSets.main.resources { srcDir 'src/generated/resources' }
 
 dependencies {
     minecraft "net.minecraftforge:forge:${project.minecraft_version}-${project.forge_version}"

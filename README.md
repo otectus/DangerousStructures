@@ -1,6 +1,6 @@
 # Dangerous Structures
 
-A Minecraft Forge mod that transforms structures into hostile territory. All structures — vanilla and modded — become permanent mob hotbeds where hostile creatures spawn around the clock, regardless of light level or time of day.
+A Minecraft Forge mod that turns generated structures into hostile territory. Structures — vanilla and modded — become permanent mob hotbeds where hostile creatures spawn around the clock, regardless of light level or time of day.
 
 ## Features
 
@@ -9,36 +9,36 @@ A Minecraft Forge mod that transforms structures into hostile territory. All str
 - **Village exclusion** — Villages are excluded by default, with a toggle to include them
 - **Structure whitelist/blacklist** — Fine-grained control by ID or tag
 - **Mob whitelist/blacklist** — Control which hostile mobs can spawn
-- **Dimension filtering** — Choose which dimensions are affected
-- **Buffer radius** — Expand structure boundaries for spawn detection
+- **Dimension filtering** — Allowlist, denylist, or all dimensions
 - **Fully server-side** — No client installation required
 
-### Spawning (v1.1.0)
+### Spawning
+- **Structure-native mob pools** — Reads each structure's own declared spawn list, so nether fortresses favour blazes and wither skeletons and modded dungeons get the mobs their authors intended
 - **Structure piece-aware spawning** — Targets individual rooms and corridors instead of the full bounding box
-- **Column-based floor finding** — Efficient vertical scanning for valid spawn positions
 - **Pack spawning** — Mobs spawn in groups matching vanilla pack sizes
-- **Vanilla spawn weights** — Respects biome mob probabilities
+- **Placement validation** — Water mobs stay in water, tall mobs do not suffocate
 - **Hazard avoidance** — Skips lava and water positions
 - **Difficulty scaling** — Spawn cap and interval scale with Easy/Normal/Hard
-- **Night spawn boost** — Configurable faster spawning at night
-- **Min player distance** — Prevents mobs spawning on top of players
+- **Initial population** — A group spawns the first time a structure is discovered
 
-### New in v1.1.0
-- **Initial population** — 3-6 mobs spawn throughout a structure the first time it's discovered each session
-- **Armor system** — Mod-spawned mobs are equipped with randomized armor (configurable tiers and drop chance)
-- **Fire immunity** — Mod-spawned mobs receive permanent Fire Resistance to survive outside structures
-- **Admin commands** — `/ds status`, `/ds info`, `/ds list`, `/ds reload`, `/ds debug`, `/ds spawns`, `/ds validate`
-- **Elite mob spawns** — Rare enhanced mobs with boosted stats, glow, and bonus XP
-- **Environmental effects** — Darkness effect and ambient sounds inside structures (opt-in)
-- **Mob persistence** — Optional flag to prevent spawned mobs from despawning
-- **Mod API** — Public API for other mods to register structures as dangerous
-- **Config validation** — Warns about invalid structure/mob IDs on server start
+### Enhancement
+- **Armor system** — Randomized armor with configurable tiers, weights, piece counts and drop chance
+- **Elite mobs** — Rare enhanced mobs with boosted stats, glow, custom name and bonus XP
+- **Elite affixes** — Eleven named affixes with distinct effects (opt-in)
+- **Elite loot** — Datapack-controlled bonus drops
+- **Sunlight handling** — Three modes, from none to full fire immunity
+
+### Control
+- **Structure profiles** — Per-structure tuning through datapack JSON
+- **Boss guard** — Keeps modded bosses out of the spawn pool
+- **Compatibility detection** — Warns about known conflicting mods and stands down where appropriate
+- **Diagnostics** — `/ds why` explains exactly why spawning is or is not happening where you stand
 
 ## Requirements
 
 | | Version |
 |---|---|
-| Mod | 1.1.1 |
+| Mod | 1.2.0 |
 | Minecraft | 1.20.1 |
 | Forge | 47.2.0+ |
 | Java | 17+ |
@@ -48,7 +48,21 @@ A Minecraft Forge mod that transforms structures into hostile territory. All str
 1. Install [Minecraft Forge](https://files.minecraftforge.net/) for 1.20.1
 2. Download the latest `dangerousstructures-x.x.x.jar` from [Releases](../../releases)
 3. Place the JAR in your `mods/` folder
-4. Launch the game — config generates on first server start
+4. Launch the game — config generates on first world load
+
+## Upgrading from 1.1.x
+
+Three defaults changed deliberately in 1.2.0. Existing config files keep their current values;
+only newly generated configs get the new defaults.
+
+| Setting | Was | Now | Why |
+|---|---|---|---|
+| `periodicSpawning.fireMode` | permanent Fire Resistance | `SUNLIGHT_ONLY` | Lava, fire and Fire Aspect work again |
+| `armor.armorOverwriteExisting` | always overwrote | `false` | Stops destroying vanilla enchanted gear and other mods' equipment |
+| `other.dimensionMode` | overworld/nether/end only | `DENYLIST` | Modded dimensions work with no setup |
+
+The 1.1.0-era `sunlightImmunity` key is ignored — Forge removes unknown config entries before
+the mod can read them, so set `fireMode` explicitly if you had customised it.
 
 ## Commands
 
@@ -56,24 +70,31 @@ All commands require OP level 2. Available under `/dangerousstructures` or the a
 
 | Command | Description |
 |---------|-------------|
-| `/ds status` | Show mod status, config summary |
-| `/ds info` | Show which dangerous structure(s) contain your position |
-| `/ds list` | List nearby dangerous structures |
-| `/ds reload` | Force-invalidate all caches |
-| `/ds debug [on/off]` | Toggle debug logging at runtime (survives config reloads) |
-| `/ds spawns` | Show spawn statistics |
-| `/ds validate` | Re-run config validation and report issues |
+| `/ds status` | Mod status and config summary |
+| `/ds why` | **Explain why spawning is or is not happening at your position** |
+| `/ds info` | Which structures contain your position |
+| `/ds list` | List nearby structures and whether they are dangerous |
+| `/ds profile` | Show the datapack profile resolved for this structure |
+| `/ds compat` | Report detected conflicting mods and what was done about them |
+| `/ds spawns` | Spawn statistics, including spawns blocked by other mods |
+| `/ds affixes` | List every elite affix and its weight |
+| `/ds spawn` | Force one spawn cycle here, for testing |
+| `/ds purge [radius]` | Remove mobs this mod spawned nearby |
+| `/ds forget [radius]` | Clear population records so structures repopulate |
+| `/ds validate` | Re-run config validation |
+| `/ds reload` | Rebuild caches and the structure index |
+| `/ds debug [on/off]` | Toggle debug logging (survives config reloads) |
 
 ## Configuration
 
-The config file is generated at `world/serverconfig/dangerousstructures-server.toml` on first world load.
+Generated at `world/serverconfig/dangerousstructures-server.toml` on first world load.
 
 ### General
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `enabled` | Boolean | `true` | Master enable/disable |
-| `autoDetectStructures` | Boolean | `true` | Auto-detect all structures. When enabled, whitelists are ignored. |
+| `autoDetectStructures` | Boolean | `true` | Treat all structures as dangerous. Whitelists are ignored when on. |
 | `includeVillages` | Boolean | `false` | Include villages when auto-detect is enabled |
 
 ### Structure Filtering
@@ -89,15 +110,20 @@ The config file is generated at `world/serverconfig/dangerousstructures-server.t
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `mobWhitelist` | List | `[]` | If non-empty, ONLY these mobs spawn. Priority over blacklist. |
 | `mobBlacklist` | List | `["minecraft:ender_dragon", "minecraft:wither"]` | Mobs to exclude |
+| `mobWhitelist` | List | `[]` | If non-empty, ONLY these mobs spawn |
 | `dimensionSpecificMobs` | Boolean | `true` | Pick mobs from the current biome's spawn list |
+| `useStructureSpawnOverrides` | Boolean | `true` | Prefer a structure's own declared mob list |
+| `maxSpawnableMaxHealth` | Double | `100.0` | Never spawn a mob with more base health than this (`0` disables) |
+| `respectSpawnRules` | Boolean | `false` | Also apply light-level and biome spawn rules. Largely defeats the mod's purpose. |
 
-### Other Settings
+### Other
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `allowedDimensions` | List | `["minecraft:overworld", ...]` | Active dimensions |
+| `dimensionMode` | Enum | `DENYLIST` | `ALLOWLIST`, `DENYLIST` or `ALL` |
+| `allowedDimensions` | List | 3 vanilla dims | Active dimensions (ALLOWLIST mode) |
+| `deniedDimensions` | List | `[]` | Excluded dimensions (DENYLIST mode) |
 | `bufferRadius` | Integer (0-16) | `0` | Extra blocks around structure bounds |
 | `debugLogging` | Boolean | `false` | Log each spawn to console |
 
@@ -105,102 +131,202 @@ The config file is generated at `world/serverconfig/dangerousstructures-server.t
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `enabled` | Boolean | `true` | Enable periodic forced spawning during daytime |
+| `enabled` | Boolean | `true` | Enable periodic forced spawning |
 | `spawnInterval` | Integer (20-6000) | `200` | Ticks between spawn attempts |
 | `spawnCapPerStructure` | Integer (1-64) | `8` | Max hostile mobs per structure |
-| `maxPositionAttempts` | Integer (1-20) | `10` | Position attempts per spawn cycle |
-| `minPlayerDistance` | Integer (0-48) | `6` | Min distance from players for spawns |
-| `chunkSearchRadius` | Integer (2-8) | `4` | Chunk radius to search for structures |
-| `randomizeInterval` | Boolean | `true` | Add jitter to prevent synchronized waves |
+| `maxPositionAttempts` | Integer (1-20) | `10` | Position attempts per cycle |
+| `minPlayerDistance` | Integer (0-48) | `6` | Min distance from players (initial population ignores this) |
+| `chunkSearchRadius` | Integer (2-8) | `4` | Chunk radius for the discovery sweep on join |
+| `randomizeInterval` | Boolean | `true` | Add +/-25% jitter |
 | `useStructurePieces` | Boolean | `true` | Spawn within individual structure pieces |
-| `weightPiecesByArea` | Boolean | `true` | Prefer larger pieces (rooms) for spawning |
-| `useVanillaSpawnWeights` | Boolean | `true` | Respect biome spawn weight probabilities |
+| `weightPiecesByArea` | Boolean | `true` | Prefer larger pieces (rooms) |
+| `useVanillaSpawnWeights` | Boolean | `true` | Respect spawn weight probabilities |
 | `packSpawning` | Boolean | `true` | Spawn mobs in packs |
 | `maxPackSize` | Integer (1-8) | `4` | Maximum pack size |
 | `scaleCapByStructureSize` | Boolean | `false` | Scale cap by structure footprint |
 | `mobsPerChunkArea` | Integer (1-16) | `3` | Mobs per 16x16 area (when scaling) |
 | `maxScaledCap` | Integer (1-128) | `32` | Absolute max cap (when scaling) |
-| `fireImmunity` | Boolean | `true` | Grant permanent Fire Resistance (prevents sunlight burning, fire, lava, Fire Aspect) |
+| `fireMode` | Enum | `SUNLIGHT_ONLY` | `NONE`, `SUNLIGHT_ONLY` or `FULL_FIRE_RESISTANCE` |
 | `persistentMobs` | Boolean | `false` | Prevent spawned mobs from despawning |
 | `nightSpawnMultiplier` | Double (1.0-4.0) | `1.0` | Night spawn rate multiplier |
-| `initialPopulationEnabled` | Boolean | `true` | Spawn a group of mobs when a structure is first discovered |
+| `openAirSpawns` | Enum | `NEVER` | `NEVER`, `NIGHT_ONLY` or `ALWAYS` |
+| `initialPopulationEnabled` | Boolean | `true` | Spawn a group when a structure is first discovered |
 | `initialPopulationMin` | Integer (1-16) | `3` | Minimum mobs for initial population |
 | `initialPopulationMax` | Integer (1-32) | `6` | Maximum mobs for initial population |
+| `initialPopulationMemory` | Enum | `WORLD` | `SESSION` or `WORLD` |
+
+> **`openAirSpawns` is the setting to check first if nothing spawns in your towns.** Under
+> `NEVER`, any position that can see the sky is skipped, so open-air structures — villages,
+> outposts, surface towns — receive no periodic spawns at all. `NIGHT_ONLY` is usually what
+> you want on a pack built mostly of surface structures.
+
+### Performance
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `discoveryChunkBudget` | Integer (1-128) | `8` | Chunks scanned for structures per tick, per dimension |
+| `resolveUnloadedStructureStarts` | Boolean | `true` | Allow loading a structure's origin chunk when out of view distance |
+| `unloadedStartResolvesPerTick` | Integer (1-16) | `2` | Cap on those loads per tick |
+| `maxColumnScanHeight` | Integer (8-384) | `48` | Max vertical blocks scanned per column |
+| `maxFloorsPerColumn` | Integer (1-64) | `8` | Stop after this many valid floors per column |
+| `initialPopulationScanAttempts` | Integer (1-200) | `50` | Column scans for the initial population pool |
+| `nearbyFloorRetries` | Integer (1-32) | `8` | Attempts to place each extra pack member |
+| `packSearchRadius` | Integer (1-16) | `4` | Horizontal radius for pack member positions |
 
 ### Armor
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `armorEnabled` | Boolean | `true` | Equip mod-spawned mobs with randomized armor |
-| `armorDropChance` | Double (0.0-1.0) | `0.085` | Drop chance per armor piece on death |
-| `allowLeather` | Boolean | `true` | Include leather armor in the pool |
-| `allowChainmail` | Boolean | `true` | Include chainmail armor in the pool |
-| `allowIron` | Boolean | `true` | Include iron armor in the pool |
-| `allowGold` | Boolean | `true` | Include gold armor in the pool |
-| `allowDiamond` | Boolean | `true` | Include diamond armor in the pool |
-| `allowNetherite` | Boolean | `false` | Include netherite armor in the pool |
+| `armorChance` | Double (0.0-1.0) | `1.0` | Chance a mob receives any armor |
+| `armorPiecesMin` / `armorPiecesMax` | Integer (0-4) | `4` / `4` | How many pieces to equip |
+| `armorOverwriteExisting` | Boolean | `false` | Replace equipment the mob already has |
+| `armorDropChance` | Double (0.0-1.0) | `0.085` | Drop chance per piece |
+| `allowLeather` … `allowNetherite` | Boolean | all `true` except netherite | Tier pool |
+| `tierWeights.*` | Integer (0-1000) | all `1` | Relative weight per tier |
 
-### Difficulty Scaling
-
-| Option | Type | Default | Description |
-|--------|------|---------|-------------|
-| `enabled` | Boolean | `true` | Enable difficulty-based scaling |
-| `easyCapMultiplier` | Double (0.1-4.0) | `0.5` | Cap multiplier on Easy |
-| `normalCapMultiplier` | Double (0.1-4.0) | `1.0` | Cap multiplier on Normal |
-| `hardCapMultiplier` | Double (0.1-4.0) | `1.5` | Cap multiplier on Hard |
-| `easyIntervalMultiplier` | Double (0.25-4.0) | `1.5` | Interval multiplier on Easy (higher = slower) |
-| `normalIntervalMultiplier` | Double (0.25-4.0) | `1.0` | Interval multiplier on Normal |
-| `hardIntervalMultiplier` | Double (0.25-4.0) | `0.75` | Interval multiplier on Hard (lower = faster) |
-
-### Environmental Effects
-
-| Option | Type | Default | Description |
-|--------|------|---------|-------------|
-| `applyDarknessEffect` | Boolean | `false` | Apply Darkness effect to players in structures |
-| `darknessAmplifier` | Integer (0-4) | `0` | Darkness effect amplifier level |
-| `playAmbientSounds` | Boolean | `false` | Play ominous cave sounds in structures |
-| `ambientSoundInterval` | Integer (40-2400) | `400` | Ticks between ambient sounds |
+All tier weights default to `1`, which makes every enabled tier equally likely — the pre-1.2.0
+behaviour. For a gentler curve try leather `8`, chainmail `4`, iron `3`, gold `2`, diamond `1`.
 
 ### Elite Spawns
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `enabled` | Boolean | `false` | Enable rare elite mob spawns |
-| `spawnChance` | Double (0.0-1.0) | `0.02` | Chance for each spawn to be elite |
+| `enabled` | Boolean | `false` | Enable elite mobs |
+| `compatMode` | Enum | `AUTO` | `AUTO`, `FORCE_ON` or `FORCE_OFF` |
+| `spawnChance` | Double (0.0-1.0) | `0.02` | Chance each spawn is elite |
 | `healthMultiplier` | Double (1.0-10.0) | `2.0` | Elite health multiplier |
-| `damageMultiplier` | Double (1.0-10.0) | `1.5` | Elite damage multiplier |
-| `glowingEffect` | Boolean | `true` | Elite mobs glow through walls |
-| `namePrefix` | String | `"Elite"` | Custom name prefix for elite mobs |
-| `bonusXP` | Integer (0-500) | `20` | Bonus XP when an elite is killed by a player |
+| `damageMultiplier` | Double (1.0-10.0) | `1.5` | Elite outgoing damage multiplier |
+| `glowingEffect` | Boolean | `true` | Elites glow through walls |
+| `namePrefix` | String | `"Elite"` | Name prefix |
+| `nameMode` | Enum | `PREFIX` | `NONE`, `PREFIX`, `AFFIX` or `AFFIX_AND_PREFIX` |
+| `nameVisible` | Boolean | `true` | Show the name tag through walls |
+| `bonusXP` | Integer (0-500) | `20` | Bonus XP on death |
+| `affixesEnabled` | Boolean | `false` | Give elites randomized affixes |
+| `affixCountMin` / `affixCountMax` | Integer (0-8) | `1` / `2` | Affixes per elite |
+| `affixBlacklist` | List | `[]` | Affix IDs to exclude |
+| `lootTable` | String | `dangerousstructures:entities/elite_bonus` | Bonus loot table |
+
+### Environmental Effects
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `applyDarknessEffect` | Boolean | `false` | Apply Darkness to players inside structures |
+| `darknessAmplifier` | Integer (0-4) | `0` | Darkness amplifier |
+| `playAmbientSounds` | Boolean | `false` | Play ominous cave sounds |
+| `ambientSoundInterval` | Integer (40-2400) | `400` | Ticks between sounds |
+
+### Difficulty Scaling
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `enabled` | Boolean | `true` | Enable difficulty scaling |
+| `easy` / `normal` / `hardCapMultiplier` | Double | `0.5` / `1.0` / `1.5` | Cap multipliers |
+| `easy` / `normal` / `hardIntervalMultiplier` | Double | `1.5` / `1.0` / `0.75` | Interval multipliers (lower = faster) |
+
+## Structure Profiles
+
+Per-structure tuning through datapack JSON, so a pack author can override behaviour without
+touching the server config. Profiles live at:
+
+```
+data/<your_namespace>/dangerousstructures/profiles/<name>.json
+```
+
+Any datapack works, including global loaders such as Paxi (`config/paxi/datapacks/`) and
+Moonlight (`moonlight-global-datapacks/`). Changes apply on `/reload`.
+
+```json
+{
+  "structures": ["minecraft:fortress"],
+  "structure_tags": ["minecraft:village"],
+  "priority": 10,
+  "enabled": true,
+  "spawn_cap": 12,
+  "spawn_interval": 160,
+  "max_pack_size": 5,
+  "elite_chance": 0.08,
+  "open_air": "NIGHT_ONLY",
+  "initial_population_min": 4,
+  "initial_population_max": 8,
+  "mobs": [
+    { "entity": "minecraft:blaze", "weight": 5, "min_count": 1, "max_count": 3 }
+  ]
+}
+```
+
+Only a matcher (`structures` or `structure_tags`) is required. Every other field is optional and
+falls through to the server config when omitted. When several profiles match one structure they
+are merged highest `priority` first, and the first profile to specify a field wins — so a
+narrow, high-priority profile can override one broad tag-scoped profile without restating
+everything.
+
+A `mobs` pool replaces the structure and biome lists entirely. Entries naming an entity that is
+not installed are skipped, so one datapack can cover several modpacks.
+
+Mistakes are reported in the server log at load time rather than being silently ignored. Use
+`/ds profile` in-game to see which profiles matched and what the merged result was.
+
+Ready-made examples are in [`examples/profiles/`](examples/profiles).
+
+## Modpack Compatibility
+
+The mod detects known overlapping mods on startup, logs what it did, and reports it through
+`/ds compat`. The policy is always to log and stand down, never to fight another mod.
+
+| Mod | Interaction |
+|---|---|
+| **Apotheosis** | Already spawns named, glowing, geared elites. This mod's elite system stands down by default (`eliteSpawns.compatMode = AUTO`). |
+| **Adaptive Performance Tweaks (Spawn)** | Caps and throttles spawns globally and will veto some spawns. Watch "Blocked by another mod" in `/ds spawns`; add affected mobs to APTweaks' own `allowList` if needed. |
+| **Anti Mob Farm** | Reduces loot and XP after repeated kills in one chunk — exactly the pattern this mod encourages. Balance note only. |
+| **Respawning Structures** | Also buffs mobs in structures. Use `/ds forget` after a structure regenerates so it repopulates. |
+| **Mob Sunscreen** | Already governs mob sun-burning, so `fireMode` is redundant. Consider `fireMode = "NONE"`. |
+| **Structure Essentials** | Rewrites structure placement. No action needed. |
+
+### Boss protection
+
+Modded bosses are frequently registered as ordinary monsters, which makes a naive "spawn any
+hostile mob" rule dangerous. Three independent guards apply:
+
+1. The entity tag `#dangerousstructures:never_spawn`, editable by datapack. Ships with defaults
+   for Cataclysm, Bosses of Mass Destruction, Mowzie's Mobs, Ice and Fire and others.
+2. `maxSpawnableMaxHealth`, which catches unknown modded bosses automatically.
+3. A `canSummon` check for entities that cannot be spawned by command at all.
+
+A second tag, `#dangerousstructures:never_enhance`, marks mobs that may spawn but should not be
+given armor or elite status.
 
 ## API
 
-Other mods can interact with Dangerous Structures via `DangerousStructuresAPI`:
+Other mods can interact via `DangerousStructuresAPI`:
 
 ```java
 import com.otectus.dangerousstructures.api.DangerousStructuresAPI;
 
-// Register a structure as dangerous
 DangerousStructuresAPI.registerDangerousStructure(new ResourceLocation("mymod", "my_dungeon"));
-
-// Check if a position is dangerous
 boolean dangerous = DangerousStructuresAPI.isPositionDangerous(serverLevel, blockPos);
-
-// Unregister
 DangerousStructuresAPI.unregisterDangerousStructure(new ResourceLocation("mymod", "my_dungeon"));
 ```
 
 ## How It Works
 
-The mod uses three complementary mechanisms:
+Three mechanisms work together.
 
-1. **Initial population** — When a structure is first discovered each session, 3-6 mobs are immediately spawned throughout its rooms and corridors. Uses aggressive position-finding (50 scan attempts) with distributed placement across structure pieces so mobs are spread naturally, not clustered.
+**Structure discovery** is event-driven. Chunks are queued as players come into range of them
+and drained with a per-tick budget. Each queued chunk is asked which structures it references —
+usually none — rather than every registered structure being asked about every chunk. Resolved
+structures are held in a per-dimension index and released when their last chunk unloads.
 
-2. **Spawn event interception** — Hooks into Forge's `MobSpawnEvent.SpawnPlacementCheck` and `MobSpawnEvent.PositionCheck` to force-allow hostile mob spawns inside dangerous structures, bypassing light level and time-of-day checks.
+**Spawn interception** hooks Forge's `SpawnPlacementCheck` and `PositionCheck` to force-allow
+hostile spawns inside dangerous structures, bypassing light level and time of day. Placement
+type is still validated, so water mobs do not appear on dry land.
 
-3. **Periodic spawning** — A server tick handler that maintains mob presence inside structures at configurable intervals. Uses structure piece-aware targeting, column-based floor finding, pack spawning, and hazard avoidance for efficient, natural-feeling spawns.
+**Periodic reinforcement** gives each discovered structure its own schedule. When one is due,
+the spawner picks a structure piece weighted by floor area, scans a column for a valid floor,
+selects a mob from the structure's own spawn list, and places a pack.
 
-All mod-spawned mobs are equipped with randomized armor and granted Fire Resistance for sunlight immunity. Structure detection uses Minecraft's `StructureManager` with a fast-reject gate (`hasAnyStructureAt`) for efficient cross-chunk lookups.
+Mobs spawned by either route are marked, so they are enhanced exactly once and can be identified
+later by `/ds purge` and the affix behaviour hooks.
 
 ## Building from Source
 
@@ -210,7 +336,7 @@ cd Dangerous-Structures
 ./gradlew build
 ```
 
-The built JAR will be in `build/libs/`.
+The built JAR will be in `build/libs/`. Run `./gradlew test` for the unit suite.
 
 ## License
 

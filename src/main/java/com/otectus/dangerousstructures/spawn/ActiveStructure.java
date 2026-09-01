@@ -1,6 +1,7 @@
 package com.otectus.dangerousstructures.spawn;
 
 import com.otectus.dangerousstructures.config.DSConfig;
+import com.otectus.dangerousstructures.profile.ResolvedProfile;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
@@ -26,6 +27,12 @@ public final class ActiveStructure {
     public final BoundingBox bounds;
     public final long startChunkPos;
 
+    /**
+     * Datapack tuning for this structure, resolved once at index time. Profiles can only
+     * change during a datapack reload, and that clears the whole index.
+     */
+    public final ResolvedProfile profile;
+
     /** Loaded chunks that reference this instance; the instance is dropped when this empties. */
     private final LongOpenHashSet referencingChunks = new LongOpenHashSet();
 
@@ -36,8 +43,10 @@ public final class ActiveStructure {
 
     private boolean initialPopulationChecked;
 
-    public ActiveStructure(ResourceLocation id, Structure structure, StructureStart start, long startChunkPos) {
+    public ActiveStructure(ResourceLocation id, Structure structure, StructureStart start,
+                           long startChunkPos, ResolvedProfile profile) {
         this.id = id;
+        this.profile = profile;
         this.structure = structure;
         this.start = start;
         this.startChunkPos = startChunkPos;

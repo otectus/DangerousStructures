@@ -246,12 +246,17 @@ public final class MobEnhancer {
         }
     }
 
-    /** Whether an elite roll should happen for this mob right now. */
-    public static boolean shouldBeElite(Mob mob, RandomSource random) {
+    /**
+     * Whether an elite roll should happen for this mob right now.
+     *
+     * @param chance the effective chance, which a structure profile may have overridden
+     */
+    public static boolean shouldBeElite(Mob mob, RandomSource random, double chance) {
+        if (chance <= 0.0) return false;
         if (!CompatReport.elitesActive()) return false;
         if (!BossGuard.mayEnhance(mob)) return false;
         // Do not stack an elite on top of a mob another mod has already named.
         if (mob.hasCustomName()) return false;
-        return random.nextDouble() < DSConfig.eliteSpawnChance.get();
+        return random.nextDouble() < chance;
     }
 }

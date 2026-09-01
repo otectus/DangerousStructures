@@ -34,7 +34,8 @@ public final class MobFactory {
      * @return the spawned mob, or null if anything rejected it
      */
     @Nullable
-    public static Mob spawn(ServerLevel level, EntityType<?> type, BlockPos pos, RandomSource random) {
+    public static Mob spawn(ServerLevel level, EntityType<?> type, BlockPos pos,
+                            RandomSource random, double eliteChance) {
         // Placement type first: it is the cheapest check and rejects water mobs on dry land
         // before an entity is ever constructed.
         if (!SpawnValidator.isPositionOk(level, type, pos, random)) {
@@ -84,7 +85,7 @@ public final class MobFactory {
             mob.setPersistenceRequired();
         }
 
-        applyEnhancements(mob, random);
+        applyEnhancements(mob, random, eliteChance);
 
         if (!level.addFreshEntity(mob)) {
             mob.discard();
@@ -104,10 +105,10 @@ public final class MobFactory {
      * both routes produce identical mobs -- v1.1.1 only rolled elites on its own spawner,
      * so disabling periodic spawning silently disabled elites too.
      */
-    public static void applyEnhancements(Mob mob, RandomSource random) {
+    public static void applyEnhancements(Mob mob, RandomSource random, double eliteChance) {
         if (!BossGuard.mayEnhance(mob)) return;
 
-        if (MobEnhancer.shouldBeElite(mob, random)) {
+        if (MobEnhancer.shouldBeElite(mob, random, eliteChance)) {
             MobEnhancer.applyElite(mob, random);
         }
         if (DSConfig.armorEnabled.get()) {

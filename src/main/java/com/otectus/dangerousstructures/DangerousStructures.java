@@ -6,10 +6,12 @@ import com.otectus.dangerousstructures.compat.CompatReport;
 import com.otectus.dangerousstructures.config.DSConfig;
 import com.otectus.dangerousstructures.config.DSEnums.DimensionMode;
 import com.otectus.dangerousstructures.event.TickSpawnHandler;
+import com.otectus.dangerousstructures.profile.ProfileManager;
 import com.otectus.dangerousstructures.util.StructureDetection;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraftforge.event.AddReloadListenerEvent;
 import net.minecraftforge.event.OnDatapackSyncEvent;
 import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.server.ServerStartedEvent;
@@ -51,8 +53,15 @@ public class DangerousStructures {
             if (event.getPlayer() != null) return;
             // Structure objects are rebuilt by a datapack reload, so cached identities are
             // stale. Everything indexed against them has to go, not just the filters.
+            ProfileManager.invalidate();
             TickSpawnHandler.invalidateEverything();
             LOGGER.info("[DangerousStructures] Datapack reload detected, caches invalidated");
+        }
+
+        @SubscribeEvent
+        public static void onAddReloadListeners(AddReloadListenerEvent event) {
+            // Structure profiles are datapack content, so they reload with /reload.
+            event.addListener(new ProfileManager());
         }
 
         @SubscribeEvent

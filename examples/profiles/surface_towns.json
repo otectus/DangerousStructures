@@ -1,0 +1,9 @@
+{
+  "structure_tags": ["minecraft:village"],
+  "priority": 1,
+  "open_air": "NIGHT_ONLY",
+  "spawn_cap": 6,
+  "spawn_interval": 400,
+  "initial_population_min": 2,
+  "initial_population_max": 4
+}

@@ -2,6 +2,8 @@ package com.otectus.dangerousstructures.util;
 
 import com.otectus.dangerousstructures.compat.BossGuard;
 import com.otectus.dangerousstructures.config.DSConfig;
+import com.otectus.dangerousstructures.profile.ResolvedProfile;
+import com.otectus.dangerousstructures.profile.StructureProfile.MobEntry;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -43,11 +45,19 @@ public final class MobSelector {
     /**
      * Pick a mob for a position inside a structure.
      *
+     * <p>Order of preference: a datapack profile pool, then the structure's own declared list,
+     * then the biome, then the global hostile pool.
+     *
      * @return null when nothing eligible could be found
      */
     public static MobSpawnSettings.SpawnerData pickForStructure(
             ServerLevel level, Structure structure, StructureStart start,
-            BlockPos pos, RandomSource random) {
+            BlockPos pos, RandomSource random, ResolvedProfile profile) {
+
+        if (profile != null && profile.hasMobPool()) {
+            MobSpawnSettings.SpawnerData fromProfile = pickFromProfile(profile, random);
+            if (fromProfile != null) return fromProfile;
+        }
 
         if (DSConfig.useStructureSpawnOverrides.get() && structure != null) {
             MobSpawnSettings.SpawnerData fromStructure =
@@ -64,6 +74,25 @@ public final class MobSelector {
         if (type == null) return null;
         // Mirrors the 1..2 pack fallback used when no weighted data is available.
         return new MobSpawnSettings.SpawnerData(type, 1, 1, 2);
+    }
+
+    /**
+     * A profile-declared pool. Entries naming an entity that is not installed are skipped,
+     * so a shared datapack can cover several modpacks.
+     */
+    private static MobSpawnSettings.SpawnerData pickFromProfile(
+            ResolvedProfile profile, RandomSource random) {
+        List<MobSpawnSettings.SpawnerData> eligible = new ArrayList<>();
+        for (MobEntry entry : profile.mobs()) {
+            EntityType<?> type = ForgeRegistries.ENTITY_TYPES.getValue(entry.entity());
+            if (type == null || !BossGuard.isSelectable(type)) continue;
+            eligible.add(new MobSpawnSettings.SpawnerData(
+                    type,
+                    Math.max(1, entry.weight()),
+                    Math.max(1, entry.minCount()),
+                    Math.max(Math.max(1, entry.minCount()), entry.maxCount())));
+        }
+        return weightedPick(eligible, random);
     }
 
     /**

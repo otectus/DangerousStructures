@@ -1,0 +1,15 @@
+{
+  "structures": ["minecraft:fortress"],
+  "priority": 10,
+  "spawn_cap": 14,
+  "spawn_interval": 160,
+  "initial_population_min": 5,
+  "initial_population_max": 9,
+  "elite_chance": 0.06,
+  "mobs": [
+    { "entity": "minecraft:wither_skeleton", "weight": 6, "min_count": 1, "max_count": 3 },
+    { "entity": "minecraft:blaze",           "weight": 4, "min_count": 1, "max_count": 2 },
+    { "entity": "minecraft:skeleton",        "weight": 3, "min_count": 1, "max_count": 3 },
+    { "entity": "minecraft:magma_cube",      "weight": 2, "min_count": 1, "max_count": 2 }
+  ]
+}

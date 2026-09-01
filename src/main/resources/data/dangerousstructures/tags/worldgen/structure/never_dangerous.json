@@ -1,0 +1,21 @@
+{
+  "replace": false,
+  "values": [
+    "#minecraft:village",
+
+    { "id": "#towns_and_towers:town", "required": false },
+    { "id": "#themissingvillages:small_village", "required": false },
+    { "id": "#themissingvillages:medium_village", "required": false },
+    { "id": "#themissingvillages:large_village", "required": false },
+    { "id": "#themissingvillages:bamboo_village", "required": false },
+    { "id": "#themissingvillages:jungle_village", "required": false },
+    { "id": "#themissingvillages:mangrove_village", "required": false },
+    { "id": "#themissingvillages:sparse_village", "required": false },
+    { "id": "#themissingvillages:swamp_village", "required": false },
+    { "id": "#underground_villages:underground_village", "required": false },
+
+    { "id": "end_villager_outpost:end_villager_outpost", "required": false },
+    { "id": "seavil:undersea_village", "required": false },
+    { "id": "seavil:undersea_village_skylands", "required": false }
+  ]
+}

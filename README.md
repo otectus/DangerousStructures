@@ -6,7 +6,7 @@ A Minecraft Forge mod that turns generated structures into hostile territory. St
 
 ### Core
 - **Automatic structure detection** — All registered structures (including modded) are dangerous by default
-- **Village exclusion** — Villages are excluded by default, with a toggle to include them
+- **Villages and towns are protected** — Never made dangerous, and natural spawns inside them are blocked by default
 - **Structure whitelist/blacklist** — Fine-grained control by ID or tag
 - **Mob whitelist/blacklist** — Control which hostile mobs can spawn
 - **Dimension filtering** — Allowlist, denylist, or all dimensions
@@ -95,7 +95,7 @@ Generated at `world/serverconfig/dangerousstructures-server.toml` on first world
 |--------|------|---------|-------------|
 | `enabled` | Boolean | `true` | Master enable/disable |
 | `autoDetectStructures` | Boolean | `true` | Treat all structures as dangerous. Whitelists are ignored when on. |
-| `includeVillages` | Boolean | `false` | Include villages when auto-detect is enabled |
+| `includeVillages` | Boolean | `false` | Make villages and towns dangerous like any other structure |
 
 ### Structure Filtering
 
@@ -105,6 +105,9 @@ Generated at `world/serverconfig/dangerousstructures-server.toml` on first world
 | `structureTagWhitelist` | List | `[]` | Structure tags to include (manual mode only) |
 | `structureBlacklist` | List | `[]` | Structure IDs to NEVER make dangerous (all modes) |
 | `structureTagBlacklist` | List | `[]` | Structure tags to NEVER make dangerous (all modes) |
+| `excludeVillageLikeStructures` | Boolean | `true` | Also protect structures whose *name* looks like a village or town |
+| `villageKeywords` | List | `["village","town","hamlet","homestead","settlement"]` | Name fragments that mark a structure as a town |
+| `preventNaturalSpawnsInVillages` | Boolean | `true` | Actively block natural hostile spawns inside protected towns |
 
 ### Mob Filtering
 
@@ -223,6 +226,57 @@ behaviour. For a gentler curve try leather `8`, chainmail `4`, iron `3`, gold `2
 | `enabled` | Boolean | `true` | Enable difficulty scaling |
 | `easy` / `normal` / `hardCapMultiplier` | Double | `0.5` / `1.0` / `1.5` | Cap multipliers |
 | `easy` / `normal` / `hardIntervalMultiplier` | Double | `1.5` / `1.0` / `0.75` | Interval multipliers (lower = faster) |
+
+## Villages and Towns Are Safe
+
+By default this mod will **never** spawn mobs in a village or town, and goes further: it also
+blocks vanilla's own natural hostile spawns inside them. Dungeons, fortresses, strongholds,
+monuments, outposts and modded dungeon content are unaffected.
+
+Three layers decide what counts as a town, because most village mods tag nothing:
+
+1. **`#minecraft:village`** — vanilla villages, plus everything mods add to that tag.
+2. **`#dangerousstructures:never_dangerous`** — a datapack tag shipped with the town tags that
+   sit outside `#minecraft:village`, such as `#towns_and_towers:town`, The Missing Villages'
+   biome variants, and Underground Villages.
+3. **A name heuristic** (`excludeVillageLikeStructures`) matching `villageKeywords` against the
+   structure **path**. This catches town mods nobody has tagged.
+
+> The heuristic matches the path, never the mod id. That distinction matters: a mod named
+> `towns_and_towers` also ships pillager outposts, and those must stay dangerous.
+>
+> `city` is deliberately **not** a keyword, so ancient cities and end cities remain dungeons.
+
+### Making a village-named structure dangerous again
+
+Plenty of hostile content is village-named — bandit villages, occupied villages, ruined
+villages. Add those to `#dangerousstructures:always_dangerous`, which overrides all three layers:
+
+```json
+{
+  "replace": false,
+  "values": [
+    { "id": "dungeons_arise:bandit_village", "required": false }
+  ]
+}
+```
+
+The mod ships that tag pre-populated for When Dungeons Arise, Cataclysm, Ancient Villages and
+a few others.
+
+### Two levels of protection
+
+| Setting | Effect |
+|---|---|
+| `includeVillages = false` (default) | This mod never spawns mobs, applies armor, or grants elite status in a town |
+| `preventNaturalSpawnsInVillages = true` (default) | Vanilla's own natural monster spawns are blocked inside towns too |
+
+`preventNaturalSpawnsInVillages` only affects **natural** spawns. Raids, zombie sieges,
+pillager patrols, spawners, spawn eggs and commands all still work, so village mechanics stay
+intact. Set it to `false` if you want vanilla night spawns back while still keeping this mod
+out of towns.
+
+Run `/ds why` inside a village to see exactly which rule is protecting it.
 
 ## Structure Profiles
 

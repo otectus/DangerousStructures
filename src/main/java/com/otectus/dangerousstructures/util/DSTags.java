@@ -6,6 +6,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.level.levelgen.structure.Structure;
 
 /**
  * Shared entity-tag constants.
@@ -37,6 +38,24 @@ public final class DSTags {
     public static final TagKey<EntityType<?>> NEVER_ENHANCE = TagKey.create(
             Registries.ENTITY_TYPE,
             new ResourceLocation(DangerousStructures.MOD_ID, "never_enhance"));
+
+    /**
+     * Structures this mod must never make dangerous -- villages, towns, and anywhere else
+     * players are meant to be safe. Datapack-overridable.
+     */
+    public static final TagKey<Structure> NEVER_DANGEROUS = TagKey.create(
+            Registries.STRUCTURE,
+            new ResourceLocation(DangerousStructures.MOD_ID, "never_dangerous"));
+
+    /**
+     * Structures that stay dangerous even when the village rules would otherwise protect them.
+     *
+     * <p>Exists because plenty of deliberately hostile content is village-named: bandit
+     * villages, occupied villages, ruined villages. This is the escape hatch for those.
+     */
+    public static final TagKey<Structure> ALWAYS_DANGEROUS = TagKey.create(
+            Registries.STRUCTURE,
+            new ResourceLocation(DangerousStructures.MOD_ID, "always_dangerous"));
 
     public static boolean isModSpawned(Entity entity) {
         return entity.getTags().contains(TAG_SPAWNED);

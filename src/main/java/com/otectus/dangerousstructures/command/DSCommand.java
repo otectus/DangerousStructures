@@ -13,11 +13,13 @@ import com.otectus.dangerousstructures.profile.ProfileManager;
 import com.otectus.dangerousstructures.profile.ResolvedProfile;
 import com.otectus.dangerousstructures.profile.StructureProfile;
 import com.otectus.dangerousstructures.spawn.ActiveStructure;
+import com.otectus.dangerousstructures.spawn.DangerousStructureRegistry;
 import com.otectus.dangerousstructures.spawn.SpawnStats;
 import com.otectus.dangerousstructures.spawn.StructureIndex;
 import com.otectus.dangerousstructures.spawn.StructureSpawner;
 import com.otectus.dangerousstructures.util.DSTags;
 import com.otectus.dangerousstructures.util.StructureDetection;
+import com.otectus.dangerousstructures.util.StructureDetection.PositionVerdict;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -102,7 +104,10 @@ public class DSCommand {
         line(source, "=== Dangerous Structures ===", ChatFormatting.GOLD);
         line(source, "Enabled: " + DSConfig.enabled.get());
         line(source, "Mode: " + (DSConfig.autoDetectStructures.get() ? "Auto-detect" : "Manual whitelist"));
-        line(source, "Villages included: " + DSConfig.includeVillages.get());
+        line(source, "Villages/towns dangerous: " + DSConfig.includeVillages.get()
+                + (DSConfig.includeVillages.get() ? "" : " (protected)"));
+        line(source, "  name heuristic: " + DSConfig.excludeVillageLikeStructures.get()
+                + ", block natural spawns: " + DSConfig.preventNaturalSpawnsInVillages.get());
         line(source, "Dimension mode: " + DSConfig.dimensionMode.get());
         line(source, "Periodic spawning: " + DSConfig.periodicSpawningEnabled.get()
                 + " (every " + DSConfig.periodicSpawnInterval.get() + " ticks, cap "
@@ -157,6 +162,29 @@ public class DSCommand {
 
         if (level.getDifficulty() == net.minecraft.world.Difficulty.PEACEFUL) {
             line(source, "Difficulty is PEACEFUL - hostile spawning is disabled", ChatFormatting.RED);
+            return 1;
+        }
+
+        PositionVerdict verdict = StructureDetection.classifyPosition(level, pos);
+
+        if (verdict == PositionVerdict.PROTECTED) {
+            StructureStart safe = StructureDetection.findProtectedStructureAt(level, pos);
+            line(source, "You are inside a PROTECTED village or town.", ChatFormatting.AQUA);
+            if (safe != null) {
+                Registry<Structure> reg = level.registryAccess().registryOrThrow(Registries.STRUCTURE);
+                reg.getResourceKey(safe.getStructure()).ifPresent(k ->
+                        line(source, "  Structure: " + k.location(), ChatFormatting.GRAY));
+            }
+            line(source, "  This mod will never spawn mobs here.", ChatFormatting.GRAY);
+            line(source, "  Natural hostile spawns are "
+                            + (DSConfig.preventNaturalSpawnsInVillages.get()
+                            ? "also BLOCKED (structures.preventNaturalSpawnsInVillages)"
+                            : "still allowed by vanilla (set preventNaturalSpawnsInVillages = true to block them)"),
+                    ChatFormatting.GRAY);
+            line(source, "  Set general.includeVillages = true, or add this structure to the tag",
+                    ChatFormatting.GRAY);
+            line(source, "  #dangerousstructures:always_dangerous, to make it dangerous.",
+                    ChatFormatting.GRAY);
             return 1;
         }
 
@@ -269,9 +297,15 @@ public class DSCommand {
                     var key = registry.getResourceKey(structure);
                     if (key.isEmpty()) continue;
 
-                    boolean excluded = StructureDetection.isStructureExcluded(registry, structure);
+                    var verdict = DangerousStructureRegistry.classify(registry, structure);
+                    String label = switch (verdict) {
+                        case DANGEROUS -> " [dangerous]";
+                        case PROTECTED_VILLAGE -> " [protected village]";
+                        case EXCLUDED_BY_CONFIG -> " [excluded by config]";
+                        case NOT_WHITELISTED -> " [not whitelisted]";
+                    };
                     BoundingBox bb = start.getBoundingBox();
-                    found.add(key.get().location() + (excluded ? " [excluded]" : " [dangerous]")
+                    found.add(key.get().location() + label
                             + " at " + bb.getCenter().getX() + "," + bb.getCenter().getY()
                             + "," + bb.getCenter().getZ());
                 }
@@ -283,8 +317,10 @@ public class DSCommand {
             line(source, "No structures found nearby.", ChatFormatting.GRAY);
         } else {
             for (String desc : found) {
-                line(source, "  " + desc,
-                        desc.contains("[dangerous]") ? ChatFormatting.RED : ChatFormatting.GRAY);
+                ChatFormatting color = desc.contains("[dangerous]") ? ChatFormatting.RED
+                        : desc.contains("[protected village]") ? ChatFormatting.AQUA
+                        : ChatFormatting.GRAY;
+                line(source, "  " + desc, color);
             }
         }
         return 1;

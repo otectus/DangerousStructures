@@ -64,6 +64,26 @@ Weighted selection, configurable count, each individually blacklistable. A Blazi
 
 ---
 
+## Villages Stay Safe
+
+Dungeons are dangerous. Towns are home.
+
+By default the mod **never** spawns anything in a village or town — and it goes further,
+blocking vanilla's own night spawns inside them too. Come back from a fortress and your village
+is still standing.
+
+It recognises towns three ways, because most village mods tag nothing: the vanilla
+`#minecraft:village` tag, a shipped datapack tag covering the town tags that sit outside it
+(Towns & Towers, The Missing Villages, Underground Villages), and a name heuristic for
+everything else. The heuristic reads the structure name, not the mod name — so a mod called
+"Towns & Towers" still gets dangerous pillager outposts.
+
+Village-named content that is *meant* to be hostile — bandit villages, occupied villages,
+ruined villages — is handled by an override tag, shipped pre-populated for When Dungeons Arise,
+Cataclysm and Ancient Villages. Both settings are one config flip if you want dangerous towns.
+
+---
+
 ## Structure Profiles
 
 Tune any structure individually with a datapack file — no config editing, no Java:

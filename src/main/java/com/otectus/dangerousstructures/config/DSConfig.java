@@ -40,6 +40,9 @@ public class DSConfig {
     public static final ConfigValue<List<? extends String>> structureTagWhitelist;
     public static final ConfigValue<List<? extends String>> structureBlacklist;
     public static final ConfigValue<List<? extends String>> structureTagBlacklist;
+    public static final BooleanValue excludeVillageLikeStructures;
+    public static final ConfigValue<List<? extends String>> villageKeywords;
+    public static final BooleanValue preventNaturalSpawnsInVillages;
 
     // --- mobs --------------------------------------------------------------
     public static final ConfigValue<List<? extends String>> mobBlacklist;
@@ -164,6 +167,7 @@ public class DSConfig {
     private static volatile Set<ResourceLocation> parsedAllowedDimensions = Collections.emptySet();
     private static volatile Set<ResourceLocation> parsedDeniedDimensions = Collections.emptySet();
     private static volatile Set<ResourceLocation> parsedEliteAffixBlacklist = Collections.emptySet();
+    private static volatile Set<String> parsedVillageKeywords = Collections.emptySet();
 
     /** Hot-path cache: dimension key -> allowed. Cleared on reload. */
     private static final Map<ResourceKey<Level>, Boolean> DIMENSION_CACHE = new ConcurrentHashMap<>();
@@ -185,9 +189,14 @@ public class DSConfig {
                 .define("autoDetectStructures", true);
 
         includeVillages = builder
-                .comment("When autoDetectStructures is enabled, include village structures",
-                        "When false, structures tagged as minecraft:village are excluded",
-                        "Has no effect when autoDetectStructures is disabled")
+                .comment("Make villages and towns dangerous like any other structure",
+                        "When false (the default) this mod will never spawn mobs in a village or",
+                        "town, in any mode. A structure counts as a village when it is in",
+                        "#minecraft:village, in #dangerousstructures:never_dangerous, or when its",
+                        "name matches villageKeywords.",
+                        "Individual structures can be forced back to dangerous with the tag",
+                        "#dangerousstructures:always_dangerous -- useful for deliberately hostile",
+                        "village-named content such as bandit or ruined villages.")
                 .define("includeVillages", false);
 
         builder.pop();
@@ -223,6 +232,35 @@ public class DSConfig {
                         "Example: [\"minecraft:ocean_ruin\"]")
                 .defineListAllowEmpty(List.of("structureTagBlacklist"),
                         Collections::emptyList, DSConfig::isResourceLocation);
+
+        excludeVillageLikeStructures = builder
+                .comment("Also protect structures whose name looks like a village or town",
+                        "Most town and village mods do not tag their structures, so the",
+                        "minecraft:village tag alone misses them. This matches the structure",
+                        "path against villageKeywords -- never the mod id, since that would",
+                        "protect every structure from a mod named after towns, including its",
+                        "pillager outposts.",
+                        "Has no effect when includeVillages is true.",
+                        "Override individual structures with the tag",
+                        "#dangerousstructures:always_dangerous.")
+                .define("excludeVillageLikeStructures", true);
+
+        villageKeywords = builder
+                .comment("Name fragments that mark a structure as a village or town",
+                        "Matched against the structure path with separators removed, so",
+                        "'homestead' also matches 'forest_home_steads'",
+                        "Deliberately excludes 'city', which would catch ancient_city and end_city")
+                .defineListAllowEmpty(List.of("villageKeywords"),
+                        () -> List.of("village", "town", "hamlet", "homestead", "settlement"),
+                        o -> o instanceof String s && !s.isBlank());
+
+        preventNaturalSpawnsInVillages = builder
+                .comment("Actively block natural hostile spawns inside protected villages and towns",
+                        "Without this the mod merely declines to make villages dangerous; vanilla",
+                        "still spawns monsters there at night as usual.",
+                        "Only natural spawns are affected. Raids, zombie sieges, spawners, spawn",
+                        "eggs and commands all still work, so village mechanics stay intact.")
+                .define("preventNaturalSpawnsInVillages", true);
 
         builder.pop();
 
@@ -675,6 +713,10 @@ public class DSConfig {
         parsedAllowedDimensions = parse(allowedDimensions.get(), "allowedDimensions");
         parsedDeniedDimensions = parse(deniedDimensions.get(), "deniedDimensions");
         parsedEliteAffixBlacklist = parse(eliteAffixBlacklist.get(), "eliteAffixBlacklist");
+        parsedVillageKeywords = villageKeywords.get().stream()
+                .map(String::trim)
+                .filter(k -> !k.isEmpty())
+                .collect(Collectors.toUnmodifiableSet());
         DIMENSION_CACHE.clear();
     }
 
@@ -702,6 +744,7 @@ public class DSConfig {
     public static Set<ResourceLocation> getAllowedDimensions() { return parsedAllowedDimensions; }
     public static Set<ResourceLocation> getDeniedDimensions() { return parsedDeniedDimensions; }
     public static Set<ResourceLocation> getEliteAffixBlacklist() { return parsedEliteAffixBlacklist; }
+    public static Set<String> getVillageKeywords() { return parsedVillageKeywords; }
 
     public static boolean isEntityAllowed(EntityType<?> type) {
         ResourceLocation id = EntityType.getKey(type);

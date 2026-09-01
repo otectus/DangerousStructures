@@ -1,0 +1,19 @@
+{
+  "replace": false,
+  "values": [
+    { "id": "dungeons_arise:bandit_village", "required": false },
+    { "id": "dungeons_arise:mushroom_village", "required": false },
+    { "id": "cataclysm:abandoned_village", "required": false },
+    { "id": "cataclysm:desert_occupied_village", "required": false },
+    { "id": "cataclysm:sunken_city", "required": false },
+    { "id": "ancientvillages:ruined_village", "required": false },
+    { "id": "ancientvillages:agricultural", "required": false },
+    { "id": "ancientvillages:commercial", "required": false },
+    { "id": "ancientvillages:industrial", "required": false },
+    { "id": "ancientvillages:military", "required": false },
+    { "id": "ancientvillages:lost_forge", "required": false },
+    { "id": "ancientvillages:silent_cemetery", "required": false },
+    { "id": "nova_structures:ruin_town", "required": false },
+    { "id": "betterarcheology:villager_grave", "required": false }
+  ]
+}

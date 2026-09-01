@@ -73,6 +73,35 @@ Everything else keeps its 1.1.1 behaviour by default, including the armor tier a
 - `mods.toml` was missing `displayTest`, so clients without the mod were rejected from servers
   running it, contradicting the advertised server-side-only support.
 
+### Villages and towns are protected
+
+Villages and towns are now genuinely off-limits, not merely skipped by auto-detection.
+
+- **The village rule applies in every mode.** Previously it was checked only while
+  `autoDetectStructures` was enabled, so a manual whitelist could quietly make villages
+  dangerous.
+- **Three layers decide what counts as a town**, because most village mods tag nothing:
+  `#minecraft:village`; a new datapack tag `#dangerousstructures:never_dangerous`, shipped with
+  the town tags that sit outside the vanilla one (`#towns_and_towers:town`, The Missing
+  Villages' biome variants, Underground Villages, and others); and a name heuristic matching
+  `villageKeywords` against the structure path.
+- **The heuristic matches the path, never the namespace.** Matching the namespace would protect
+  every structure from a mod named `towns_and_towers` -- including its pillager outposts, which
+  are exactly the content that should stay dangerous. `city` is deliberately not a keyword so
+  ancient cities and end cities remain dungeons.
+- **`#dangerousstructures:always_dangerous`** overrides all of it, for deliberately hostile
+  village-named content. Ships pre-populated for When Dungeons Arise bandit and mushroom
+  villages, Cataclysm's abandoned and occupied villages, Ancient Villages, and Nova Structures'
+  ruined town.
+- **`preventNaturalSpawnsInVillages` (new, default true)** goes further and blocks vanilla's own
+  natural hostile spawns inside protected towns. Only natural spawns are affected -- raids,
+  zombie sieges, pillager patrols, spawners, spawn eggs and commands all still work, so village
+  mechanics stay intact.
+- Protection wins over danger on overlap, so a village embedded in or overlapping a larger
+  dangerous structure stays safe.
+- `/ds why` explains which rule is protecting a village, and `/ds list` distinguishes
+  "protected village" from "excluded by config".
+
 ### Compatibility
 
 - **Boss guard.** Selecting from every monster-category entity type is safe in vanilla but not

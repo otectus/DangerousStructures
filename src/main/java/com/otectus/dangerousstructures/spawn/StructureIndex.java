@@ -158,9 +158,8 @@ public final class StructureIndex {
 
         Registry<Structure> registry = level.registryAccess().registryOrThrow(Registries.STRUCTURE);
         int budget = DSConfig.discoveryChunkBudget.get();
-        int resolveBudget = DSConfig.resolveUnloadedStructureStarts.get()
-                ? DSConfig.unloadedStartResolvesPerTick.get()
-                : 0;
+        boolean allowUnloadedResolves = DSConfig.resolveUnloadedStructureStarts.get();
+        int resolveBudget = allowUnloadedResolves ? DSConfig.unloadedStartResolvesPerTick.get() : 0;
 
         int scanned = 0;
         while (budget-- > 0 && !index.pending.isEmpty()) {
@@ -169,17 +168,24 @@ public final class StructureIndex {
             int cz = ChunkPos.getZ(chunkPos);
 
             LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
-            if (chunk == null) continue;
+            if (chunk == null) {
+                // Queued from a player sweep before the chunk finished loading. Re-queue at the
+                // tail; a chunk that never loads is dropped by the unload handler instead.
+                index.pending.add(chunkPos);
+                continue;
+            }
             if (!index.scanned.add(chunkPos)) continue;
 
             scanned++;
-            resolveBudget = indexChunk(level, index, registry, chunk, chunkPos, resolveBudget);
+            resolveBudget = indexChunk(level, index, registry, chunk, chunkPos,
+                    resolveBudget, allowUnloadedResolves);
         }
         return scanned;
     }
 
     private static int indexChunk(ServerLevel level, LevelIndex index, Registry<Structure> registry,
-                                  LevelChunk chunk, long chunkPos, int resolveBudget) {
+                                  LevelChunk chunk, long chunkPos, int resolveBudget,
+                                  boolean allowUnloadedResolves) {
         // Cheapest possible rejection: most chunks touch no structure at all.
         if (!chunk.hasAnyStructureReferences()) return resolveBudget;
 
@@ -218,11 +224,16 @@ public final class StructureIndex {
                     resolveBudget--;
                     start = level.structureManager()
                             .getStructureAt(new ChunkPos(sx, sz).getWorldPosition(), structure);
-                } else {
-                    // Out of budget this tick; try again later.
+                } else if (allowUnloadedResolves) {
+                    // Out of budget this tick. Re-queue the whole chunk and finish it later.
                     index.scanned.remove(chunkPos);
                     index.pending.add(chunkPos);
                     return resolveBudget;
+                } else {
+                    // Resolving unloaded origin chunks is switched off, so this structure is
+                    // simply not discoverable from here. Skipping is correct; re-queueing would
+                    // spin the discovery budget on the same chunk forever.
+                    continue;
                 }
 
                 if (start == null || start == StructureStart.INVALID_START || !start.isValid()) {

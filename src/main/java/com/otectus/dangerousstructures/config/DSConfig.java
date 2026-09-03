@@ -137,6 +137,20 @@ public class DSConfig {
     public static final ConfigValue<List<? extends String>> eliteAffixBlacklist;
     public static final ConfigValue<String> eliteLootTable;
 
+    /**
+     * Default elite bonus table. It is rolled with {@code LootContextParamSets.CHEST}, so it
+     * deliberately does <em>not</em> live under {@code loot_tables/entities/}: mods that inject
+     * extra mob drops — Botania's beheading pool among them — match on that path and append pools
+     * whose conditions need entity-only parameters such as {@code minecraft:last_damage_player}.
+     * Under the old {@code entities/elite_bonus} path every world load logged seven
+     * "Parameters ... are not provided in this context" validation warnings for pools that could
+     * never have rolled anyway.
+     */
+    public static final String ELITE_LOOT_TABLE = "dangerousstructures:gameplay/elite_bonus";
+
+    /** The pre-1.2.1 id of {@link #ELITE_LOOT_TABLE}; see {@code MobBehaviourHandler}. */
+    public static final String LEGACY_ELITE_LOOT_TABLE = "dangerousstructures:entities/elite_bonus";
+
     // --- difficulty scaling ------------------------------------------------
     public static final BooleanValue difficultyScalingEnabled;
     public static final DoubleValue easyCapMultiplier;
@@ -657,8 +671,11 @@ public class DSConfig {
         eliteLootTable = builder
                 .comment("Loot table rolled when an elite is killed by a player",
                         "Leave empty to disable bonus loot. Override it with a datapack to",
-                        "control elite rewards without touching this config.")
-                .define("lootTable", "dangerousstructures:entities/elite_bonus");
+                        "control elite rewards without touching this config.",
+                        "The table is rolled with the chest parameter set, so it must not live",
+                        "under loot_tables/entities/ - mods that inject mob drops key off that",
+                        "path and would add pools this context cannot satisfy.")
+                .define("lootTable", ELITE_LOOT_TABLE);
 
         builder.pop();
 

@@ -151,6 +151,15 @@ public final class MobBehaviourHandler {
         String tableId = DSConfig.eliteLootTable.get();
         if (tableId == null || tableId.isBlank()) return;
 
+        // 1.2.1 moved the shipped table off loot_tables/entities/, but a config written by 1.2.0
+        // still names the old id and Forge never rewrites a value the user's file already has. Rather
+        // than let those installs silently stop dropping elite loot, the old default is redirected to
+        // the new one — and only the old default, so a pack that points the config at its own
+        // entities/-path table keeps getting exactly what it asked for.
+        if (DSConfig.LEGACY_ELITE_LOOT_TABLE.equals(tableId)) {
+            tableId = DSConfig.ELITE_LOOT_TABLE;
+        }
+
         ResourceLocation id = ResourceLocation.tryParse(tableId);
         if (id == null) {
             DangerousStructures.LOGGER.warn(

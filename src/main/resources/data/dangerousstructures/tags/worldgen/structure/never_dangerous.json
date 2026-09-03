@@ -1,7 +1,7 @@
 {
   "replace": false,
   "values": [
-    "#minecraft:village",
+    { "id": "#minecraft:village", "required": false },
 
     { "id": "#towns_and_towers:town", "required": false },
     { "id": "#themissingvillages:small_village", "required": false },
@@ -16,6 +16,24 @@
 
     { "id": "end_villager_outpost:end_villager_outpost", "required": false },
     { "id": "seavil:undersea_village", "required": false },
-    { "id": "seavil:undersea_village_skylands", "required": false }
+    { "id": "seavil:undersea_village_skylands", "required": false },
+
+    { "id": "underwater_village:cold_big_gate", "required": false },
+    { "id": "underwater_village:cold_broken_house", "required": false },
+    { "id": "underwater_village:cold_fountain", "required": false },
+    { "id": "underwater_village:cold_gate", "required": false },
+    { "id": "underwater_village:dungeon", "required": false },
+    { "id": "underwater_village:library", "required": false },
+    { "id": "underwater_village:ruins", "required": false },
+    { "id": "underwater_village:shrine", "required": false },
+    { "id": "underwater_village:small_gate", "required": false },
+    { "id": "underwater_village:temple", "required": false },
+    { "id": "underwater_village:temple_broken", "required": false },
+    { "id": "underwater_village:temple_ruins", "required": false },
+    { "id": "underwater_village:tower", "required": false },
+    { "id": "underwater_village:warm_big_gate", "required": false },
+    { "id": "underwater_village:warm_broken_house", "required": false },
+    { "id": "underwater_village:warm_fountain", "required": false },
+    { "id": "underwater_village:warm_gate", "required": false }
   ]
 }

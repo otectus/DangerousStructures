@@ -74,7 +74,7 @@ is still standing.
 
 It recognises towns three ways, because most village mods tag nothing: the vanilla
 `#minecraft:village` tag, a shipped datapack tag covering the town tags that sit outside it
-(Towns & Towers, The Missing Villages, Underground Villages), and a name heuristic for
+(Towns & Towers, The Missing Villages, Underground Villages, Underwater Village), and a name heuristic for
 everything else. The heuristic reads the structure name, not the mod name — so a mod called
 "Towns & Towers" still gets dangerous pillager outposts.
 

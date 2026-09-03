@@ -38,7 +38,7 @@ A Minecraft Forge mod that turns generated structures into hostile territory. St
 
 | | Version |
 |---|---|
-| Mod | 1.2.0 |
+| Mod | 1.2.1 |
 | Minecraft | 1.20.1 |
 | Forge | 47.2.0+ |
 | Java | 17+ |
@@ -236,9 +236,15 @@ monuments, outposts and modded dungeon content are unaffected.
 Three layers decide what counts as a town, because most village mods tag nothing:
 
 1. **`#minecraft:village`** — vanilla villages, plus everything mods add to that tag.
-2. **`#dangerousstructures:never_dangerous`** — a datapack tag shipped with the town tags that
-   sit outside `#minecraft:village`, such as `#towns_and_towers:town`, The Missing Villages'
-   biome variants, and Underground Villages.
+2. **`#dangerousstructures:never_dangerous`** — a datapack tag shipped with the town tags and
+   ids that sit outside `#minecraft:village`, such as `#towns_and_towers:town`, The Missing
+   Villages' biome variants, Underground Villages, and Underwater Village.
+
+   This layer exists for the case the heuristic cannot reach: a mod where the *mod itself* is
+   the village, but no individual structure is named like one. Underwater Village is the
+   example — its structures are called `temple`, `library`, `fountain`, `tower` and so on. The
+   answer is to list them, not to start matching namespaces, which would break every mod that
+   ships both villages and dungeons.
 3. **A name heuristic** (`excludeVillageLikeStructures`) matching `villageKeywords` against the
    structure **path**. This catches town mods nobody has tagged.
 

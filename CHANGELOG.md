@@ -1,5 +1,43 @@
 # Changelog
 
+## [1.2.1] - 2026-09-02
+
+Two data defects found by reading a modded client log, plus one gap in village coverage. No
+behaviour changes beyond these; configs and worlds carry over untouched.
+
+### Fixed
+
+- **The elite bonus table lived on a path that invited mob-drop injection.** It was rolled with the
+  chest parameter set but shipped as `dangerousstructures:entities/elite_bonus`, and mods that add
+  drops to every mob key off exactly that `loot_tables/entities/` prefix. Botania appends its
+  beheading pool there, whose conditions need `minecraft:last_damage_player` — a parameter the chest
+  context does not carry — so every world load logged seven
+  `Parameters [<parameter minecraft:last_damage_player>] are not provided in this context`
+  validation warnings for a pool that could never have rolled. The table is now
+  `dangerousstructures:gameplay/elite_bonus`, with identical contents.
+  **A 1.2.0 config keeps working**: Forge never rewrites a value already present in the user's
+  file, so `eliteSpawns.lootTable` still reads `dangerousstructures:entities/elite_bonus` there, and
+  that exact string — and only that string — is redirected to the new id at roll time. A pack that
+  deliberately points the config at its own `entities/`-path table is unaffected.
+- **`#dangerousstructures:never_dangerous` was dropped whole when one referenced tag failed.** It
+  listed `#minecraft:village` as a required reference. A third-party mod in the pack referenced a
+  structure it does not ship, which made vanilla's own `minecraft:village` tag fail to build, which
+  in turn took our tag with it — `Couldn't load tag dangerousstructures:never_dangerous as it is
+  missing following references: #minecraft:village` — so every entry in it, including the ten
+  village tags that had nothing to do with the failure, stopped protecting anything. The reference
+  is now optional like the rest of the list, so a broken neighbour costs only the village entries
+  instead of the whole tag. `#minecraft:village` is still consulted directly by `classify` at its
+  own precedence level, so nothing about the intended ordering changes.
+- **Underwater Village was left unprotected.** The mod names its seventeen structures after the
+  buildings they are (`temple`, `library`, `fountain`, `tower`, `dungeon`, gates and houses), so
+  none of them matched the village-name heuristic and the mod ships no structure tag to key off.
+  All seventeen are now in `#dangerousstructures:never_dangerous`. `underwater_village:dungeon`
+  is included, since it is a room inside the village rather than a separate dungeon; add it to
+  `#dangerousstructures:always_dangerous` to make just that one hostile.
+  This is the shape of gap the name heuristic cannot close on its own: the village is identified
+  by the *mod*, not by any individual structure name, and matching on namespace is precisely what
+  would break mods like Towns & Towers that ship both villages and pillager outposts.
+
 ## [1.2.0] - 2026-09-01
 
 A performance and correctness release. The mod is now cheap enough to run in a heavily modded

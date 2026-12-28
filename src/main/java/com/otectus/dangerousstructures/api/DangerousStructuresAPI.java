@@ -64,6 +64,6 @@ public final class DangerousStructuresAPI {
      * one of them, so API registrations never reached the spawner.
      */
     private static void invalidate() {
-        DangerousStructureRegistry.invalidate();
+        com.otectus.dangerousstructures.event.TickSpawnHandler.invalidateCaches();
     }
 }

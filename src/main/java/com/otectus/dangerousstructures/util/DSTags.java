@@ -40,6 +40,19 @@ public final class DSTags {
             new ResourceLocation(DangerousStructures.MOD_ID, "never_enhance"));
 
     /**
+     * Friendly or guardian entity types that happen to be registered under {@code MobCategory.MONSTER}
+     * and must remain allowed to spawn inside protected villages (e.g. Lycanites Aegis). Datapack-overridable.
+     */
+    public static final TagKey<EntityType<?>> VILLAGE_GUARDIANS = TagKey.create(
+            Registries.ENTITY_TYPE,
+            new ResourceLocation(DangerousStructures.MOD_ID, "village_guardians"));
+
+    /** Pack-level entity tag for village guardians exempt from village natural-spawn blocking. */
+    public static final TagKey<EntityType<?>> ULTIMA_VILLAGE_GUARDIANS = TagKey.create(
+            Registries.ENTITY_TYPE,
+            new ResourceLocation("ultima", "village_guardians"));
+
+    /**
      * Structures this mod must never make dangerous -- villages, towns, and anywhere else
      * players are meant to be safe. Datapack-overridable.
      */

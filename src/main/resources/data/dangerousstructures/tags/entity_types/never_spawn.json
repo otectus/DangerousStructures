@@ -1,6 +1,9 @@
 {
   "replace": false,
   "values": [
+    { "id": "#forge:bosses", "required": false },
+    { "id": "#c:bosses", "required": false },
+
     { "id": "minecraft:ender_dragon", "required": false },
     { "id": "minecraft:wither", "required": false },
     { "id": "minecraft:warden", "required": false },
@@ -46,6 +49,22 @@
     { "id": "block_factorys_bosses:infernal_dragon", "required": false },
     { "id": "block_factorys_bosses:kraken", "required": false },
     { "id": "block_factorys_bosses:pirate_captain", "required": false },
+
+    { "id": "ba_bt:land_golem", "required": false },
+    { "id": "ba_bt:ocean_golem", "required": false },
+    { "id": "ba_bt:core_golem", "required": false },
+    { "id": "ba_bt:nether_golem", "required": false },
+    { "id": "ba_bt:sky_golem", "required": false },
+    { "id": "ba_bt:end_golem", "required": false },
+
+    { "id": "irons_spellbooks:dead_king", "required": false },
+    { "id": "irons_spellbooks:fire_boss", "required": false },
+    { "id": "irons_spellbooks:archevoker", "required": false },
+    { "id": "irons_spellbooks:cryomancer", "required": false },
+    { "id": "irons_spellbooks:pyromancer", "required": false },
+    { "id": "irons_spellbooks:apothecarist", "required": false },
+    { "id": "irons_spellbooks:priest", "required": false },
+    { "id": "irons_spellbooks:cursed_armor_stand", "required": false },
 
     { "id": "alexsmobs:void_worm", "required": false },
     { "id": "alexsmobs:warped_mosco", "required": false }

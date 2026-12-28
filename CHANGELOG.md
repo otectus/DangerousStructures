@@ -1,5 +1,58 @@
 # Changelog
 
+## [1.3.0] - 2026-12-05
+
+Overhaul targeting correctness, dedicated-server performance on large modpacks, and
+modpack integration compatibility.
+
+### Fixed
+
+- **Silent spawn failures in vanilla mob `FinalizeSpawn`.** `MobFactory` previously
+  checked `ForgeEventFactory.onFinalizeSpawn(...) == null`, which Forge also returns
+  whenever a mob's own `finalizeSpawn` returns `null` (common for vanilla Zombies,
+  Creepers, Spiders, Blazes, and Slimes), counting normal spawns as "blocked by another
+  mod". `MobFactory` now dispatches `PositionCheck` and `FinalizeSpawn` events directly,
+  tracks inline replacement entities via `EntityJoinLevelEvent`, preserves deferred
+  `SpecialMobs` replacements, and only records an external block on genuine cancellations.
+- **Synchronous origin-chunk loading in `StructureDetection` and `Y = 0` start misses in
+  `StructureIndex`.** `StructureDetection#matchIn` no longer calls `StructureManager#startsForStructure`
+  (which loads unloaded origin chunks on every vanilla spawn check); it inspects loaded
+  chunk references non-blockingly and consults `StructureIndex` for resolved large starts.
+  `StructureIndex` now reads `ChunkStatus.STRUCTURE_STARTS` directly so structures whose
+  vertical bounds do not cross `Y = 0` are still indexed, and bounds/drops out-of-range
+  unloaded chunks in `drain` to eliminate discovery queue spinning.
+- **Unreachable spawns and initial population timing.** `SpawnPositionFinder` now requires
+  chunks to be actively entity-ticking (`isPositionTicking`) and reads blockstates from the
+  loaded chunk once per column. `TickSpawnHandler` defers initial population until a
+  non-spectator player is within `112` blocks, respects `doMobSpawning` and profile
+  `spawn_interval`, and `StructureSpawner` enforces caps across initial population, skips
+  positions beyond `128` blocks from active players, and only marks structures populated
+  after placements succeed.
+- **Open-air & profile precedence gaps.** `SpawnEventHandler` now respects resolved profile
+  `open_air` settings on natural spawn interception (`SpawnPlacementCheck` / `PositionCheck`)
+  and skips its own `ds_periodic` mobs on `PositionCheck`. `DangerousStructureRegistry`
+  enforces profile `enabled: false` directly during classification, and `MobBehaviourHandler`
+  honors `doMobLoot` before dropping elite bonus tables.
+- **Mob selector fallback surprises.** Explicit empty `MONSTER` `spawn_overrides` lists
+  are distinguished from absent overrides when `mobs.honorEmptySpawnOverrides = true`,
+  and `mobs.dimensionSpecificMobs = true` no longer spills the global cross-dimension pool
+  into biomes with zero eligible monster spawns.
+
+### Added
+
+- **`structures.villagePoiBufferSections` (`4`, range `0–8`):** Suppresses Dangerous Structures
+  spawns and forced natural spawns inside dangerous structure wings that overlap nearby
+  active village POIs.
+- **`mobs.honorEmptySpawnOverrides` (`true`):** Respects explicit empty monster spawn override
+  lists as intentionally peaceful.
+- **`periodicSpawning.periodicSpawnType` (`NATURAL` or `REINFORCEMENT`):** Configurable
+  `MobSpawnType` for mod-spawned entities so packs can use `REINFORCEMENT` to bypass
+  natural-spawn boss conversion hooks while keeping Forge spawn events active.
+- **Boss & structure tag coverage:** Added `#forge:bosses` and `#c:bosses` checks in
+  `BossGuard`, expanded `#dangerousstructures:never_spawn`, `#dangerousstructures:never_dangerous`,
+  and `#dangerousstructures:always_dangerous` (all optional `"required": false` entries), and
+  updated `/ds why` / `/ds list` / `/ds spawn` diagnostics.
+
 ## [1.2.1] - 2026-09-02
 
 Two data defects found by reading a modded client log, plus one gap in village coverage. No

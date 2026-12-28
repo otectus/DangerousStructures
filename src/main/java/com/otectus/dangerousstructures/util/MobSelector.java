@@ -16,10 +16,12 @@ import net.minecraft.world.level.levelgen.structure.StructureSpawnOverride;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
 import net.minecraftforge.registries.ForgeRegistries;
 
+import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * Chooses what to spawn.
@@ -42,38 +44,70 @@ public final class MobSelector {
         BossGuard.clearCache();
     }
 
+    enum OverrideStatus {
+        NO_OVERRIDE,
+        HIT,
+        EXPLICIT_EMPTY
+    }
+
+    private record OverridePick(OverrideStatus status, @Nullable MobSpawnSettings.SpawnerData data) {
+        static final OverridePick NONE = new OverridePick(OverrideStatus.NO_OVERRIDE, null);
+        static final OverridePick EMPTY = new OverridePick(OverrideStatus.EXPLICIT_EMPTY, null);
+    }
+
     /**
      * Pick a mob for a position inside a structure.
      *
      * <p>Order of preference: a datapack profile pool, then the structure's own declared list,
-     * then the biome, then the global hostile pool.
+     * then the biome, then (only when {@code dimensionSpecificMobs} is false) the global pool.
      *
-     * @return null when nothing eligible could be found
+     * @return null when nothing eligible could be found or the structure declares an empty override
      */
     public static MobSpawnSettings.SpawnerData pickForStructure(
             ServerLevel level, Structure structure, StructureStart start,
             BlockPos pos, RandomSource random, ResolvedProfile profile) {
 
-        if (profile != null && profile.hasMobPool()) {
-            MobSpawnSettings.SpawnerData fromProfile = pickFromProfile(profile, random);
+        boolean hasProfile = profile != null && profile.hasMobPool();
+        boolean useOverrides = DSConfig.useStructureSpawnOverrides.get() && structure != null;
+        OverridePick override = useOverrides
+                ? pickFromStructureOverrides(level, structure, start, pos, random)
+                : OverridePick.NONE;
+
+        return selectByPolicy(
+                hasProfile,
+                () -> pickFromProfile(profile, random),
+                useOverrides,
+                override.status(),
+                override.data(),
+                DSConfig.dimensionSpecificMobs.get(),
+                () -> pickBiomeSpecific(level, pos, random),
+                () -> {
+                    EntityType<?> type = pickRandomHostileMob(random);
+                    return type == null ? null : new MobSpawnSettings.SpawnerData(type, 1, 1, 2);
+                });
+    }
+
+    static <T> T selectByPolicy(
+            boolean hasProfilePool, Supplier<T> profileSupplier,
+            boolean useOverrides, OverrideStatus overrideStatus, @Nullable T overridePick,
+            boolean dimensionSpecific, Supplier<T> biomeSupplier,
+            Supplier<T> globalSupplier) {
+
+        if (hasProfilePool) {
+            T fromProfile = profileSupplier.get();
             if (fromProfile != null) return fromProfile;
         }
 
-        if (DSConfig.useStructureSpawnOverrides.get() && structure != null) {
-            MobSpawnSettings.SpawnerData fromStructure =
-                    pickFromStructureOverrides(level, structure, start, pos, random);
-            if (fromStructure != null) return fromStructure;
+        if (useOverrides) {
+            if (overrideStatus == OverrideStatus.HIT && overridePick != null) return overridePick;
+            if (overrideStatus == OverrideStatus.EXPLICIT_EMPTY) return null;
         }
 
-        if (DSConfig.dimensionSpecificMobs.get()) {
-            MobSpawnSettings.SpawnerData fromBiome = pickBiomeSpecific(level, pos, random);
-            if (fromBiome != null) return fromBiome;
+        if (dimensionSpecific) {
+            return biomeSupplier.get();
         }
 
-        EntityType<?> type = pickRandomHostileMob(random);
-        if (type == null) return null;
-        // Mirrors the 1..2 pack fallback used when no weighted data is available.
-        return new MobSpawnSettings.SpawnerData(type, 1, 1, 2);
+        return globalSupplier.get();
     }
 
     /**
@@ -103,7 +137,7 @@ public final class MobSelector {
      * read bypasses them. The fallback matters because the modified view throws if it is read
      * before modifiers have been applied.
      */
-    private static MobSpawnSettings.SpawnerData pickFromStructureOverrides(
+    private static OverridePick pickFromStructureOverrides(
             ServerLevel level, Structure structure, StructureStart start,
             BlockPos pos, RandomSource random) {
 
@@ -115,17 +149,27 @@ public final class MobSelector {
         }
 
         StructureSpawnOverride override = overrides.get(MobCategory.MONSTER);
-        if (override == null) return null;
+        if (override == null) return OverridePick.NONE;
+
+        List<MobSpawnSettings.SpawnerData> raw = override.spawns().unwrap();
+        if (raw.isEmpty()) {
+            return DSConfig.honorEmptySpawnOverrides.get()
+                    ? OverridePick.EMPTY
+                    : OverridePick.NONE;
+        }
 
         // A PIECE-scoped override only applies inside an actual structure piece, not
         // anywhere in the bounding box.
         if (override.boundingBox() == StructureSpawnOverride.BoundingBoxType.PIECE
                 && start != null
                 && !level.structureManager().structureHasPieceAt(pos, start)) {
-            return null;
+            return OverridePick.NONE;
         }
 
-        return weightedPick(filterEligible(override.spawns().unwrap()), random);
+        MobSpawnSettings.SpawnerData picked = weightedPick(filterEligible(raw), random);
+        return picked != null
+                ? new OverridePick(OverrideStatus.HIT, picked)
+                : OverridePick.NONE;
     }
 
     /** Pick from the biome's monster spawn list. */

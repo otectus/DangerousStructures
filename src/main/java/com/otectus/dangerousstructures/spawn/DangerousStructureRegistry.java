@@ -2,6 +2,8 @@ package com.otectus.dangerousstructures.spawn;
 
 import com.otectus.dangerousstructures.api.DangerousStructuresAPI;
 import com.otectus.dangerousstructures.config.DSConfig;
+import com.otectus.dangerousstructures.profile.ProfileManager;
+import com.otectus.dangerousstructures.profile.ResolvedProfile;
 import com.otectus.dangerousstructures.util.DSTags;
 import com.otectus.dangerousstructures.util.VillageNameMatcher;
 import net.minecraft.core.Holder;
@@ -39,7 +41,9 @@ public final class DangerousStructureRegistry {
         /** Excluded by the config blacklists. Not dangerous, but not actively protected. */
         EXCLUDED_BY_CONFIG,
         /** Not in the manual whitelist. */
-        NOT_WHITELISTED
+        NOT_WHITELISTED,
+        /** Explicitly disabled by a matching datapack structure profile. */
+        EXCLUDED_BY_PROFILE
     }
 
     private static volatile Set<Structure> cachedDangerous = null;
@@ -147,6 +151,11 @@ public final class DangerousStructureRegistry {
 
         if (!DSConfig.autoDetectStructures.get() && !isWhitelisted(registry, holder, structureId)) {
             return Verdict.NOT_WHITELISTED;
+        }
+
+        ResolvedProfile profile = ProfileManager.resolve(registry, structure, structureId);
+        if (!profile.isEnabled()) {
+            return Verdict.EXCLUDED_BY_PROFILE;
         }
 
         return Verdict.DANGEROUS;

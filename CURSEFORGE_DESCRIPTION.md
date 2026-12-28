@@ -24,7 +24,7 @@ Built to survive a 300-mod pack: structure discovery is event-driven and budgete
 
 Mobs are chosen from the structure's **own declared spawn list** — the same mechanism that makes vanilla nether fortresses favour blazes and wither skeletons. Modded dungeons get the mobs their authors intended, with no configuration at all.
 
-Failing that, it falls back to the biome list, then to a filtered global pool.
+Failing that, it falls back to the biome's monster list (or keeps structures with an explicitly empty monster override peaceful when `honorEmptySpawnOverrides = true`), with a filtered global pool available if `dimensionSpecificMobs` is disabled.
 
 - **Structure piece-aware** — mobs spawn inside actual rooms and corridors, weighted toward larger spaces
 - **Pack spawning** — mobs appear in groups matching vanilla pack sizes
@@ -80,7 +80,7 @@ everything else. The heuristic reads the structure name, not the mod name — so
 
 Village-named content that is *meant* to be hostile — bandit villages, occupied villages,
 ruined villages — is handled by an override tag, shipped pre-populated for When Dungeons Arise,
-Cataclysm and Ancient Villages. Both settings are one config flip if you want dangerous towns.
+Cataclysm, Dwarf's Tyranny, Ancient Villages, Nova Structures, and Better Archeology. A configurable village POI buffer (`villagePoiBufferSections`, default `4` sections) also keeps dungeon wings overlapping nearby village beds, bells, and job sites from spilling monsters into towns. Both village settings are one config flip if you want dangerous towns.
 
 ---
 
@@ -114,7 +114,7 @@ Match by structure ID or by structure tag. Override spawn cap, interval, pack si
 
 ## Built for Modpacks
 
-**Boss protection.** Modded bosses are often registered as ordinary monsters. Three independent guards keep them out of the spawn pool: a datapack-editable entity tag shipping with defaults for Cataclysm, Bosses of Mass Destruction, Mowzie's Mobs and Ice and Fire; a max-health threshold that catches unknown bosses automatically; and a summonability check.
+**Boss protection.** Modded bosses are often registered as ordinary monsters. Three independent guards keep them out of the spawn pool: `#forge:bosses`, `#c:bosses`, and a datapack-editable `#dangerousstructures:never_spawn` entity tag shipping with defaults for Cataclysm, Bosses of Mass Destruction, Mowzie's Mobs, Ice and Fire, Block Factory's Bosses, BrassAmber BattleTowers, Iron's Spells 'n Spellbooks, and Alex's Mobs; a max-health threshold that catches unknown bosses automatically; and a summonability check.
 
 **Conflict detection.** On startup the mod checks for Apotheosis, Adaptive Performance Tweaks, Anti Mob Farm, Respawning Structures, Mob Sunscreen and Structure Essentials, logs what it found, and adjusts. With Apotheosis installed the elite system stands down by default rather than stacking two elite systems on the same mobs.
 
@@ -126,7 +126,7 @@ Match by structure ID or by structure tag. Override spawn cap, interval, pack si
 
 ## Full Control
 
-80+ config options in the server config, plus datapack profiles and entity tags:
+95+ config options across 10 server config sections, plus datapack profiles and entity/structure tags:
 
 - **Auto-detect** all structures with no setup, or manually whitelist/blacklist by ID or tag
 - **Mob filtering** by ID or by datapack tag
@@ -155,7 +155,7 @@ The full experience:
     playAmbientSounds = true
 ```
 
-Surface-heavy packs — without this, open-air villages and towns get no periodic spawns:
+Surface-heavy packs — without this, open-air ruins, outposts, and surface structures get no periodic spawns:
 ```toml
 [periodicSpawning]
     openAirSpawns = "NIGHT_ONLY"
@@ -182,7 +182,7 @@ All require OP level 2. Use `/dangerousstructures` or the shorthand `/ds`.
 | `/ds forget [radius]` | Clear population records so structures repopulate |
 | `/ds validate` | Re-run config validation |
 | `/ds reload` | Rebuild caches and the structure index |
-| `/ds debug [on/off]` | Toggle per-spawn debug logging |
+| `/ds debug [true\|false]` | Show or toggle per-spawn runtime debug logging |
 
 ---
 
@@ -209,5 +209,5 @@ No client mod needed. Install on a dedicated server or in singleplayer and it ju
 
 ## Links
 
-- [Source Code](https://github.com/Otectus/Dangerous-Structures)
-- [Issue Tracker](https://github.com/Otectus/Dangerous-Structures/issues)
+- [Source Code](https://github.com/otectus/DangerousStructures)
+- [Issue Tracker](https://github.com/otectus/DangerousStructures/issues)

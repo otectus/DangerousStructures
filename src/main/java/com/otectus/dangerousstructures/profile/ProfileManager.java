@@ -76,6 +76,7 @@ public class ProfileManager extends SimpleJsonResourceReloadListener {
 
         profiles = Map.copyOf(parsed);
         RESOLVED.clear();
+        com.otectus.dangerousstructures.spawn.DangerousStructureRegistry.invalidate();
 
         if (!parsed.isEmpty()) {
             DangerousStructures.LOGGER.info("[DangerousStructures] Loaded {} structure profile(s)",

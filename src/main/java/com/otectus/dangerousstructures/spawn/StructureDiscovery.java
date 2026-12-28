@@ -78,7 +78,8 @@ public final class StructureDiscovery {
         BlockPos pos = player.blockPosition();
         int cx = pos.getX() >> 4;
         int cz = pos.getZ() >> 4;
-        int radius = DSConfig.chunkSearchRadius.get();
+        int viewDistance = Math.max(1, level.getServer().getPlayerList().getViewDistance() + 1);
+        int radius = Math.min(DSConfig.chunkSearchRadius.get(), viewDistance);
 
         for (int dx = -radius; dx <= radius; dx++) {
             for (int dz = -radius; dz <= radius; dz++) {

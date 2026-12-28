@@ -31,13 +31,21 @@ public final class SpawnValidator {
      */
     public static boolean isPositionOk(ServerLevel level, EntityType<?> type, BlockPos pos,
                                        RandomSource random) {
+        return isPositionOk(level, type, pos, random, MobSpawnType.NATURAL);
+    }
+
+    /**
+     * Placement-type validity with an explicit {@link MobSpawnType}.
+     */
+    public static boolean isPositionOk(ServerLevel level, EntityType<?> type, BlockPos pos,
+                                       RandomSource random, MobSpawnType spawnType) {
         SpawnPlacements.Type placement = SpawnPlacements.getPlacementType(type);
         if (!NaturalSpawner.isSpawnPositionOk(placement, level, pos, type)) {
             return false;
         }
         // Opt-in only: this reimposes the light check the mod exists to bypass.
         if (DSConfig.respectSpawnRules.get()
-                && !SpawnPlacements.checkSpawnRules(type, level, MobSpawnType.NATURAL, pos, random)) {
+                && !SpawnPlacements.checkSpawnRules(type, level, spawnType, pos, random)) {
             return false;
         }
         return true;

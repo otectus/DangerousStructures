@@ -3,20 +3,33 @@ package com.otectus.dangerousstructures.event;
 import com.otectus.dangerousstructures.DangerousStructures;
 import com.otectus.dangerousstructures.compat.BossGuard;
 import com.otectus.dangerousstructures.config.DSConfig;
+import com.otectus.dangerousstructures.config.DSEnums;
+import com.otectus.dangerousstructures.profile.ProfileManager;
 import com.otectus.dangerousstructures.spawn.MobFactory;
 import com.otectus.dangerousstructures.util.DSTags;
 import com.otectus.dangerousstructures.util.StructureDetection;
+import com.otectus.dangerousstructures.util.StructureDetection.Match;
 import com.otectus.dangerousstructures.util.StructureDetection.PositionVerdict;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.Difficulty;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.MobSpawnType;
+import net.minecraft.world.level.ServerLevelAccessor;
+import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.event.entity.living.MobSpawnEvent;
 import net.minecraftforge.eventbus.api.Event;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.registries.ForgeRegistries;
+
+import javax.annotation.Nullable;
+import java.util.function.Predicate;
 
 /**
  * Intercepts the vanilla spawn path: force-allows hostile mobs inside dangerous structures,
@@ -29,6 +42,33 @@ import net.minecraftforge.fml.common.Mod;
 @Mod.EventBusSubscriber(modid = DangerousStructures.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public class SpawnEventHandler {
 
+    private static final ResourceLocation LYCANITES_AEGIS =
+            new ResourceLocation("lycanitesmobs", "aegis");
+
+    /**
+     * Whether {@code type} is a village guardian exempt from natural monster-spawn blocking
+     * inside {@link PositionVerdict#PROTECTED} settlements (zero hard dependency on Lycanites).
+     */
+    public static boolean isVillageGuardian(@Nullable EntityType<?> type) {
+        if (type == null) return false;
+        return isExemptVillageGuardian(ForgeRegistries.ENTITY_TYPES.getKey(type), type::is);
+    }
+
+    static boolean isExemptVillageGuardian(@Nullable ResourceLocation entityId,
+                                           @Nullable Predicate<TagKey<EntityType<?>>> hasTag) {
+        if (LYCANITES_AEGIS.equals(entityId)) {
+            return true;
+        }
+        return hasTag != null
+                && (hasTag.test(DSTags.VILLAGE_GUARDIANS)
+                || hasTag.test(DSTags.ULTIMA_VILLAGE_GUARDIANS));
+    }
+
+    @SubscribeEvent
+    public static void onEntityJoinLevel(EntityJoinLevelEvent event) {
+        MobFactory.onEntityJoin(event);
+    }
+
     @SubscribeEvent(priority = EventPriority.HIGH)
     public static void onSpawnPlacementCheck(MobSpawnEvent.SpawnPlacementCheck event) {
         if (event.getEntityType().getCategory() != MobCategory.MONSTER) return;
@@ -36,18 +76,19 @@ public class SpawnEventHandler {
         if (!DSConfig.enabled.get()) return;
         if (event.getLevel().getLevel().getDifficulty() == Difficulty.PEACEFUL) return;
 
-        PositionVerdict verdict =
-                StructureDetection.classifyPosition(event.getLevel(), event.getPos());
+        Match match = StructureDetection.matchResult(event.getLevel(), event.getPos());
 
-        if (verdict == PositionVerdict.PROTECTED) {
-            if (DSConfig.preventNaturalSpawnsInVillages.get()) {
+        if (match.verdict() == PositionVerdict.PROTECTED) {
+            if (DSConfig.preventNaturalSpawnsInVillages.get()
+                    && !isVillageGuardian(event.getEntityType())) {
                 event.setResult(Event.Result.DENY);
             }
             return;
         }
 
-        if (verdict != PositionVerdict.DANGEROUS) return;
+        if (match.verdict() != PositionVerdict.DANGEROUS) return;
         if (!BossGuard.isSelectable(event.getEntityType())) return;
+        if (!isOpenAirAllowed(event.getLevel(), event.getPos(), match)) return;
 
         event.setResult(Event.Result.ALLOW);
         if (DSConfig.isDebugEnabled()) {
@@ -58,17 +99,19 @@ public class SpawnEventHandler {
 
     @SubscribeEvent(priority = EventPriority.HIGH)
     public static void onPositionCheck(MobSpawnEvent.PositionCheck event) {
+        if (DSTags.isModSpawned(event.getEntity())) return;
         if (event.getEntity().getType().getCategory() != MobCategory.MONSTER) return;
         if (event.getSpawnType() != MobSpawnType.NATURAL) return;
         if (!DSConfig.enabled.get()) return;
         if (event.getLevel().getLevel().getDifficulty() == Difficulty.PEACEFUL) return;
 
         BlockPos pos = BlockPos.containing(event.getX(), event.getY(), event.getZ());
-        PositionVerdict verdict = StructureDetection.classifyPosition(event.getLevel(), pos);
+        Match match = StructureDetection.matchResult(event.getLevel(), pos);
 
         // Villages and towns win over everything, including an overlapping dangerous structure.
-        if (verdict == PositionVerdict.PROTECTED) {
-            if (DSConfig.preventNaturalSpawnsInVillages.get()) {
+        if (match.verdict() == PositionVerdict.PROTECTED) {
+            if (DSConfig.preventNaturalSpawnsInVillages.get()
+                    && !isVillageGuardian(event.getEntity().getType())) {
                 event.setResult(Event.Result.DENY);
                 if (DSConfig.isDebugEnabled()) {
                     DangerousStructures.LOGGER.info(
@@ -79,14 +122,30 @@ public class SpawnEventHandler {
             return;
         }
 
-        if (verdict != PositionVerdict.DANGEROUS) return;
+        if (match.verdict() != PositionVerdict.DANGEROUS) return;
         if (!BossGuard.isSelectable(event.getEntity().getType())) return;
+        if (!isOpenAirAllowed(event.getLevel(), pos, match)) return;
 
         event.setResult(Event.Result.ALLOW);
         if (DSConfig.isDebugEnabled()) {
             DangerousStructures.LOGGER.info("[DangerousStructures] Forced spawn of {} at {}",
                     event.getEntity().getType().getDescriptionId(), pos);
         }
+    }
+
+    private static boolean isOpenAirAllowed(ServerLevelAccessor accessor, BlockPos pos, Match match) {
+        DSEnums.OpenAirMode mode = DSConfig.openAirSpawns.get();
+        if (match.start() != null && match.structureId() != null) {
+            mode = ProfileManager.resolve(
+                    accessor.registryAccess().registryOrThrow(Registries.STRUCTURE),
+                    match.start().getStructure(),
+                    match.structureId()).openAirOrDefault();
+        }
+        return switch (mode) {
+            case ALWAYS -> true;
+            case NIGHT_ONLY -> accessor.getLevel().isNight() || !accessor.canSeeSky(pos);
+            case NEVER -> !accessor.canSeeSky(pos);
+        };
     }
 
     /**
@@ -111,9 +170,16 @@ public class SpawnEventHandler {
         if (!BossGuard.mayEnhance(mob)) return;
 
         BlockPos pos = mob.blockPosition();
-        if (!StructureDetection.isInDangerousStructure(event.getLevel(), pos)) return;
+        Match match = StructureDetection.matchResult(event.getLevel(), pos);
+        if (match.verdict() != PositionVerdict.DANGEROUS) return;
 
-        MobFactory.applyEnhancements(mob, event.getLevel().getRandom(),
-                DSConfig.eliteSpawnChance.get());
+        double eliteChance = DSConfig.eliteSpawnChance.get();
+        if (match.start() != null && match.structureId() != null) {
+            eliteChance = ProfileManager.resolve(
+                    event.getLevel().registryAccess().registryOrThrow(Registries.STRUCTURE),
+                    match.start().getStructure(),
+                    match.structureId()).eliteChanceOrDefault();
+        }
+        MobFactory.applyEnhancements(mob, event.getLevel().getRandom(), eliteChance);
     }
 }

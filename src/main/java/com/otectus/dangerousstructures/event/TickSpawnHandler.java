@@ -13,6 +13,7 @@ import com.otectus.dangerousstructures.util.MobSelector;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Difficulty;
+import net.minecraft.world.level.GameRules;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -93,14 +94,22 @@ public class TickSpawnHandler {
         for (ServerLevel level : server.getAllLevels()) {
             if (!DSConfig.isDimensionAllowed(level.dimension())) continue;
 
-            // Always drain: it is budgeted, and keeping the index warm is what lets the
-            // spawn pass stay a cheap int comparison.
-            StructureIndex.drain(level);
-
-            if (peaceful) continue;
-            if (!periodicEnabled && !initialPopEnabled) continue;
-
             StructureIndex.LevelIndex index = StructureIndex.get(level);
+            boolean hasPlayers = !level.players().isEmpty();
+            if (!hasPlayers && index.pendingCount() == 0 && index.activeCount() == 0) {
+                continue;
+            }
+
+            // Always drain when queued: bounded per tick, keeping the index warm while idle
+            // dimensions with empty queues skip straight past.
+            if (index.pendingCount() > 0) {
+                StructureIndex.drain(level);
+            }
+
+            if (!hasPlayers) continue;
+            if (peaceful) continue;
+            if (!level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING)) continue;
+            if (!periodicEnabled && !initialPopEnabled) continue;
             if (index.activeCount() == 0) continue;
 
             // Snapshot: spawning fires events other mods handle, and those can in principle
@@ -109,23 +118,25 @@ public class TickSpawnHandler {
 
             for (ActiveStructure active : due) {
                 if (initialPopEnabled && !active.initialPopulationChecked()) {
-                    active.markInitialPopulationChecked();
-                    StructureSpawner.runInitialPopulation(level, active);
+                    if (StructureSpawner.hasNonSpectatorPlayerNear(level, active.bounds, 112)) {
+                        active.markInitialPopulationChecked();
+                        StructureSpawner.runInitialPopulation(level, active);
+                    }
                 }
 
                 if (!periodicEnabled) continue;
 
+                int baseInterval = Math.max(1, active.profile.spawnIntervalOrDefault());
                 if (active.nextSpawnTick() == 0) {
                     // First sight: stagger the first cycle so structures discovered together
                     // do not all fire on the same tick.
-                    active.scheduleNextSpawn(serverTick + 1 + level.getRandom().nextInt(
-                            Math.max(1, DSConfig.periodicSpawnInterval.get())));
+                    active.scheduleNextSpawn(serverTick + 1 + level.getRandom().nextInt(baseInterval));
                     continue;
                 }
 
                 if (serverTick >= active.nextSpawnTick()) {
                     StructureSpawner.runPeriodic(level, active);
-                    active.scheduleNextSpawn(serverTick + nextInterval(level));
+                    active.scheduleNextSpawn(serverTick + nextInterval(level, baseInterval));
                 }
             }
         }
@@ -144,6 +155,7 @@ public class TickSpawnHandler {
             for (ServerLevel level : server.getAllLevels()) {
                 StructureIndex.get(level).resetResolved();
             }
+            reseed(server);
         }
     }
 
@@ -155,10 +167,10 @@ public class TickSpawnHandler {
         }
     }
 
-    private static int nextInterval(ServerLevel level) {
+    private static int nextInterval(ServerLevel level, int configuredBaseInterval) {
         Difficulty difficulty = level.getDifficulty();
         int interval = SpawnMath.effectiveInterval(
-                DSConfig.periodicSpawnInterval.get(),
+                configuredBaseInterval,
                 StructureSpawner.intervalMultiplier(difficulty),
                 level.isNight(),
                 DSConfig.nightSpawnMultiplier.get());

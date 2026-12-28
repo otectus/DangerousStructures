@@ -1,0 +1,91 @@
+{
+  "project_slug": "dangerous-structures",
+  "project_title": "Dangerous Structures",
+  "mod_id": "dangerousstructures",
+  "publish_to_site": true,
+  "versions": ["1.20.1"],
+  "loaders": ["Forge"],
+  "guides": [
+    {
+      "file": "GETTING_STARTED.md",
+      "slug": "dangerous-structures-getting-started",
+      "title": "Dangerous Structures: Getting Started",
+      "nav_title": "Getting Started",
+      "section": "players",
+      "order": 1,
+      "summary": "Server-side installation for Forge 1.20.1, zero-client-download multiplayer support, and your first ten minutes exploring dungeons and safe towns."
+    },
+    {
+      "file": "SPAWNING_AND_DIFFICULTY.md",
+      "slug": "dangerous-structures-spawning-and-difficulty",
+      "title": "Dangerous Structures: Spawning and Difficulty",
+      "nav_title": "Spawning & Difficulty",
+      "section": "players",
+      "order": 2,
+      "summary": "Initial population, vanilla spawn interception, periodic reinforcement, mob pool priority, piece-aware placement, open-air rules, and scaling formulas."
+    },
+    {
+      "file": "VILLAGE_PROTECTION.md",
+      "slug": "dangerous-structures-village-protection",
+      "title": "Dangerous Structures: Village Protection",
+      "nav_title": "Village Protection",
+      "section": "players",
+      "order": 3,
+      "summary": "How villages stay safe using three detection layers, villagePoiBufferSections POI buffer, blocked natural night spawns, overlap precedence, and overriding hostile ruins."
+    },
+    {
+      "file": "ELITES_AND_EQUIPMENT.md",
+      "slug": "dangerous-structures-elites-and-equipment",
+      "title": "Dangerous Structures: Elites and Equipment",
+      "nav_title": "Elites & Equipment",
+      "section": "players",
+      "order": 4,
+      "summary": "Randomized armor tiers and slot weights, sunlight vs fire resistance modes, opt-in elite multipliers, bonus XP/loot, and all eleven elite affixes."
+    },
+    {
+      "file": "COMMANDS.md",
+      "slug": "dangerous-structures-commands",
+      "title": "Dangerous Structures: Commands",
+      "nav_title": "Commands",
+      "section": "pack-makers",
+      "order": 5,
+      "summary": "Complete reference for all fourteen /ds and /dangerousstructures operator commands, including /ds why, /ds profile, /ds purge, and /ds forget."
+    },
+    {
+      "file": "CONFIGURATION.md",
+      "slug": "dangerous-structures-configuration",
+      "title": "Dangerous Structures: Configuration",
+      "nav_title": "Configuration",
+      "section": "pack-makers",
+      "order": 6,
+      "summary": "Server config file location, hot-reloading, defaultconfigs usage, 1.1.x–1.3.0 migration notes, and every option across all ten TOML sections."
+    },
+    {
+      "file": "COMPATIBILITY.md",
+      "slug": "dangerous-structures-compatibility",
+      "title": "Dangerous Structures: Compatibility",
+      "nav_title": "Compatibility",
+      "section": "pack-makers",
+      "order": 7,
+      "summary": "Server-only networking, automatic conflict checks for Apotheosis and spawn limiters, three-layer Boss Guard, modded dimensions, and the Java API."
+    },
+    {
+      "file": "PACK_AUTHORS.md",
+      "slug": "dangerous-structures-pack-authors",
+      "title": "Dangerous Structures: Pack Authors",
+      "nav_title": "Pack Authors",
+      "section": "pack-makers",
+      "order": 8,
+      "summary": "Datapack structure profiles, priority merge rules, structure and entity exclusion tags, elite bonus loot overrides, and world upgrade notes."
+    },
+    {
+      "file": "FAQ.md",
+      "slug": "dangerous-structures-faq",
+      "title": "Dangerous Structures: FAQ and Troubleshooting",
+      "nav_title": "FAQ & Troubleshooting",
+      "section": "players",
+      "order": 9,
+      "summary": "Solutions for empty open-air structures, protected towns, Apotheosis elite stand-down, spawn limiter vetoes, entity bloat, and bug reporting."
+    }
+  ]
+}

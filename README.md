@@ -2,6 +2,15 @@
 
 A Minecraft Forge mod that turns generated structures into hostile territory. Structures — vanilla and modded — become permanent mob hotbeds where hostile creatures spawn around the clock, regardless of light level or time of day.
 
+## Documentation
+
+Full guides for players, server owners, and modpack authors live in [`docs/`](docs/README.md):
+
+- [Documentation Hub](docs/README.md) — full index of player and pack-maker guides
+- [Getting Started](docs/GETTING_STARTED.md) — requirements, installation, and your first 10 minutes
+- [Spawning & Difficulty](docs/SPAWNING_AND_DIFFICULTY.md) · [Village Protection](docs/VILLAGE_PROTECTION.md) · [Elites & Equipment](docs/ELITES_AND_EQUIPMENT.md)
+- [Commands](docs/COMMANDS.md) · [Configuration](docs/CONFIGURATION.md) · [Compatibility](docs/COMPATIBILITY.md) · [Pack Authors](docs/PACK_AUTHORS.md) · [FAQ](docs/FAQ.md)
+
 ## Features
 
 ### Core
@@ -38,7 +47,7 @@ A Minecraft Forge mod that turns generated structures into hostile territory. St
 
 | | Version |
 |---|---|
-| Mod | 1.2.1 |
+| Mod | 1.3.0 |
 | Minecraft | 1.20.1 |
 | Forge | 47.2.0+ |
 | Java | 17+ |
@@ -46,23 +55,25 @@ A Minecraft Forge mod that turns generated structures into hostile territory. St
 ## Installation
 
 1. Install [Minecraft Forge](https://files.minecraftforge.net/) for 1.20.1
-2. Download the latest `dangerousstructures-x.x.x.jar` from [Releases](../../releases)
+2. Download the latest `dangerousstructures-x.x.x.jar` from [Releases](https://github.com/otectus/DangerousStructures/releases)
 3. Place the JAR in your `mods/` folder
 4. Launch the game — config generates on first world load
 
-## Upgrading from 1.1.x
+## Upgrading from 1.1.x and 1.2.x
 
-Three defaults changed deliberately in 1.2.0. Existing config files keep their current values;
-only newly generated configs get the new defaults.
+Existing `dangerousstructures-server.toml` files keep values already written to disk; only newly generated configs or newly added keys receive the current defaults.
 
-| Setting | Was | Now | Why |
+| Version | Setting | Change | Why |
 |---|---|---|---|
-| `periodicSpawning.fireMode` | permanent Fire Resistance | `SUNLIGHT_ONLY` | Lava, fire and Fire Aspect work again |
-| `armor.armorOverwriteExisting` | always overwrote | `false` | Stops destroying vanilla enchanted gear and other mods' equipment |
-| `other.dimensionMode` | overworld/nether/end only | `DENYLIST` | Modded dimensions work with no setup |
+| `1.2.0` | `periodicSpawning.fireMode` | Was permanent Fire Resistance → now `SUNLIGHT_ONLY` | Lava, fire and Fire Aspect work again |
+| `1.2.0` | `armor.armorOverwriteExisting` | Was always overwrote → now `false` | Stops destroying vanilla enchanted gear and other mods' equipment |
+| `1.2.0` | `other.dimensionMode` | Was overworld/nether/end only → now `DENYLIST` | Modded dimensions work with no setup |
+| `1.2.1` | `eliteSpawns.lootTable` | Moved to `dangerousstructures:gameplay/elite_bonus` | Avoids mob-drop injection warnings (old default ID redirects automatically) |
+| `1.3.0` | `structures.villagePoiBufferSections` | Added (`4`, range `0-8`) | Suppresses dungeon spawns overlapping nearby active village POIs |
+| `1.3.0` | `mobs.honorEmptySpawnOverrides` | Added (`true`) | Honors explicitly empty structure `MONSTER` spawn lists as peaceful |
+| `1.3.0` | `periodicSpawning.periodicSpawnType` | Added (`NATURAL` / `REINFORCEMENT`, default `NATURAL`) | Lets packs bypass natural-spawn boss conversion hooks while keeping Forge vetoes |
 
-The 1.1.0-era `sunlightImmunity` key is ignored — Forge removes unknown config entries before
-the mod can read them, so set `fireMode` explicitly if you had customised it.
+The 1.1.0/1.1.1-era `sunlightImmunity` and `fireImmunity` keys are ignored — Forge removes unknown config entries before the mod can read them, so set `fireMode` explicitly if you had customised them. In 1.3.0, initial population also respects `minPlayerDistance` (ignoring Spectator players), waits for a non-spectator player within `112` blocks, and honors the structure mob cap.
 
 ## Commands
 
@@ -83,7 +94,7 @@ All commands require OP level 2. Available under `/dangerousstructures` or the a
 | `/ds forget [radius]` | Clear population records so structures repopulate |
 | `/ds validate` | Re-run config validation |
 | `/ds reload` | Rebuild caches and the structure index |
-| `/ds debug [on/off]` | Toggle debug logging (survives config reloads) |
+| `/ds debug [true\|false]` | Show or toggle runtime debug logging (survives config reloads) |
 
 ## Configuration
 
@@ -108,6 +119,7 @@ Generated at `world/serverconfig/dangerousstructures-server.toml` on first world
 | `excludeVillageLikeStructures` | Boolean | `true` | Also protect structures whose *name* looks like a village or town |
 | `villageKeywords` | List | `["village","town","hamlet","homestead","settlement"]` | Name fragments that mark a structure as a town |
 | `preventNaturalSpawnsInVillages` | Boolean | `true` | Actively block natural hostile spawns inside protected towns |
+| `villagePoiBufferSections` | Integer (0-8) | `4` | Chunk-section safety buffer around active village POIs inside overlapping structures (`0` disables) |
 
 ### Mob Filtering
 
@@ -115,8 +127,9 @@ Generated at `world/serverconfig/dangerousstructures-server.toml` on first world
 |--------|------|---------|-------------|
 | `mobBlacklist` | List | `["minecraft:ender_dragon", "minecraft:wither"]` | Mobs to exclude |
 | `mobWhitelist` | List | `[]` | If non-empty, ONLY these mobs spawn |
-| `dimensionSpecificMobs` | Boolean | `true` | Pick mobs from the current biome's spawn list |
+| `dimensionSpecificMobs` | Boolean | `true` | Pick mobs from the current biome's spawn list (returns no spawn if empty instead of falling back globally) |
 | `useStructureSpawnOverrides` | Boolean | `true` | Prefer a structure's own declared mob list |
+| `honorEmptySpawnOverrides` | Boolean | `true` | Treat an explicitly empty structure `MONSTER` spawn list as intentionally peaceful |
 | `maxSpawnableMaxHealth` | Double | `100.0` | Never spawn a mob with more base health than this (`0` disables) |
 | `respectSpawnRules` | Boolean | `false` | Also apply light-level and biome spawn rules. Largely defeats the mod's purpose. |
 
@@ -138,7 +151,7 @@ Generated at `world/serverconfig/dangerousstructures-server.toml` on first world
 | `spawnInterval` | Integer (20-6000) | `200` | Ticks between spawn attempts |
 | `spawnCapPerStructure` | Integer (1-64) | `8` | Max hostile mobs per structure |
 | `maxPositionAttempts` | Integer (1-20) | `10` | Position attempts per cycle |
-| `minPlayerDistance` | Integer (0-48) | `6` | Min distance from players (initial population ignores this) |
+| `minPlayerDistance` | Integer (0-48) | `6` | Min distance from non-spectator players (applies to periodic spawns and initial population) |
 | `chunkSearchRadius` | Integer (2-8) | `4` | Chunk radius for the discovery sweep on join |
 | `randomizeInterval` | Boolean | `true` | Add +/-25% jitter |
 | `useStructurePieces` | Boolean | `true` | Spawn within individual structure pieces |
@@ -157,11 +170,13 @@ Generated at `world/serverconfig/dangerousstructures-server.toml` on first world
 | `initialPopulationMin` | Integer (1-16) | `3` | Minimum mobs for initial population |
 | `initialPopulationMax` | Integer (1-32) | `6` | Maximum mobs for initial population |
 | `initialPopulationMemory` | Enum | `WORLD` | `SESSION` or `WORLD` |
+| `periodicSpawnType` | Enum | `NATURAL` | `NATURAL` or `REINFORCEMENT` (`MobSpawnType` for mod-spawned entities) |
 
-> **`openAirSpawns` is the setting to check first if nothing spawns in your towns.** Under
-> `NEVER`, any position that can see the sky is skipped, so open-air structures — villages,
-> outposts, surface towns — receive no periodic spawns at all. `NIGHT_ONLY` is usually what
-> you want on a pack built mostly of surface structures.
+> **`openAirSpawns` is the setting to check first if nothing spawns in open-air structures.** Under
+> `NEVER`, any position that can see the sky is skipped, so open-air structures — ruins,
+> outposts, surface structures (and towns if `includeVillages = true`) — receive no periodic or
+> initial spawns at all. `NIGHT_ONLY` is usually what you want on a pack built mostly of surface
+> structures.
 
 ### Performance
 
@@ -208,7 +223,7 @@ behaviour. For a gentler curve try leather `8`, chainmail `4`, iron `3`, gold `2
 | `affixesEnabled` | Boolean | `false` | Give elites randomized affixes |
 | `affixCountMin` / `affixCountMax` | Integer (0-8) | `1` / `2` | Affixes per elite |
 | `affixBlacklist` | List | `[]` | Affix IDs to exclude |
-| `lootTable` | String | `dangerousstructures:entities/elite_bonus` | Bonus loot table |
+| `lootTable` | String | `dangerousstructures:gameplay/elite_bonus` | Bonus loot table (legacy `entities/elite_bonus` auto-redirects) |
 
 ### Environmental Effects
 
@@ -224,8 +239,8 @@ behaviour. For a gentler curve try leather `8`, chainmail `4`, iron `3`, gold `2
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `enabled` | Boolean | `true` | Enable difficulty scaling |
-| `easy` / `normal` / `hardCapMultiplier` | Double | `0.5` / `1.0` / `1.5` | Cap multipliers |
-| `easy` / `normal` / `hardIntervalMultiplier` | Double | `1.5` / `1.0` / `0.75` | Interval multipliers (lower = faster) |
+| `easyCapMultiplier` / `normalCapMultiplier` / `hardCapMultiplier` | Double (0.1-4.0) | `0.5` / `1.0` / `1.5` | Cap multipliers |
+| `easyIntervalMultiplier` / `normalIntervalMultiplier` / `hardIntervalMultiplier` | Double (0.25-4.0) | `1.5` / `1.0` / `0.75` | Interval multipliers (lower = faster) |
 
 ## Villages and Towns Are Safe
 
@@ -270,12 +285,13 @@ villages. Add those to `#dangerousstructures:always_dangerous`, which overrides 
 The mod ships that tag pre-populated for When Dungeons Arise, Cataclysm, Ancient Villages and
 a few others.
 
-### Two levels of protection
+### Protection settings
 
 | Setting | Effect |
 |---|---|
 | `includeVillages = false` (default) | This mod never spawns mobs, applies armor, or grants elite status in a town |
 | `preventNaturalSpawnsInVillages = true` (default) | Vanilla's own natural monster spawns are blocked inside towns too |
+| `villagePoiBufferSections = 4` (default, `0-8`) | Suppresses spawns inside dangerous structure wings within `4` chunk sections of active village POIs (beds, bells, job sites) |
 
 `preventNaturalSpawnsInVillages` only affects **natural** spawns. Raids, zombie sieges,
 pillager patrols, spawners, spawn eggs and commands all still work, so village mechanics stay
@@ -348,8 +364,7 @@ The mod detects known overlapping mods on startup, logs what it did, and reports
 Modded bosses are frequently registered as ordinary monsters, which makes a naive "spawn any
 hostile mob" rule dangerous. Three independent guards apply:
 
-1. The entity tag `#dangerousstructures:never_spawn`, editable by datapack. Ships with defaults
-   for Cataclysm, Bosses of Mass Destruction, Mowzie's Mobs, Ice and Fire and others.
+1. The entity tags `#dangerousstructures:never_spawn`, `#forge:bosses`, and `#c:bosses`. `#dangerousstructures:never_spawn` is editable by datapack and ships with defaults for Cataclysm, Bosses of Mass Destruction, Mowzie's Mobs, Ice and Fire, Block Factory's Bosses, BrassAmber BattleTowers, Iron's Spells 'n Spellbooks, and Alex's Mobs.
 2. `maxSpawnableMaxHealth`, which catches unknown modded bosses automatically.
 3. A `canSummon` check for entities that cannot be spawned by command at all.
 
@@ -365,6 +380,7 @@ import com.otectus.dangerousstructures.api.DangerousStructuresAPI;
 
 DangerousStructuresAPI.registerDangerousStructure(new ResourceLocation("mymod", "my_dungeon"));
 boolean dangerous = DangerousStructuresAPI.isPositionDangerous(serverLevel, blockPos);
+Set<ResourceLocation> registered = DangerousStructuresAPI.getApiRegisteredStructures();
 DangerousStructuresAPI.unregisterDangerousStructure(new ResourceLocation("mymod", "my_dungeon"));
 ```
 
@@ -391,8 +407,8 @@ later by `/ds purge` and the affix behaviour hooks.
 ## Building from Source
 
 ```bash
-git clone https://github.com/Otectus/Dangerous-Structures.git
-cd Dangerous-Structures
+git clone https://github.com/otectus/DangerousStructures.git
+cd DangerousStructures
 ./gradlew build
 ```
 

@@ -1,20 +1,28 @@
 package com.otectus.dangerousstructures.util;
 
 import com.otectus.dangerousstructures.config.DSConfig;
+import com.otectus.dangerousstructures.spawn.ActiveStructure;
 import com.otectus.dangerousstructures.spawn.DangerousStructureRegistry;
+import com.otectus.dangerousstructures.spawn.StructureIndex;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Registry;
+import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.ServerLevelAccessor;
-import net.minecraft.world.level.StructureManager;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.ChunkStatus;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
 
+import javax.annotation.Nullable;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -70,78 +78,124 @@ public final class StructureDetection {
      */
     public static StructureStart findDangerousStructureAt(ServerLevelAccessor accessor, BlockPos pos) {
         Match match = match(accessor, pos);
-        return match.verdict == PositionVerdict.DANGEROUS ? match.start : null;
+        return match.verdict() == PositionVerdict.DANGEROUS ? match.start() : null;
     }
 
     public static PositionVerdict classifyPosition(ServerLevelAccessor accessor, BlockPos pos) {
-        return match(accessor, pos).verdict;
+        return match(accessor, pos).verdict();
+    }
+
+    /** Detailed match including structure identity and POI protection status. */
+    public static Match matchResult(ServerLevelAccessor accessor, BlockPos pos) {
+        return match(accessor, pos);
     }
 
     /** The protected structure containing {@code pos}, or null. */
     public static StructureStart findProtectedStructureAt(ServerLevelAccessor accessor, BlockPos pos) {
         Match match = match(accessor, pos);
-        return match.verdict == PositionVerdict.PROTECTED ? match.start : null;
+        return match.verdict() == PositionVerdict.PROTECTED ? match.start() : null;
     }
 
-    private record Match(PositionVerdict verdict, StructureStart start) {
-        static final Match NONE = new Match(PositionVerdict.NEITHER, null);
+    public record Match(PositionVerdict verdict, @Nullable StructureStart start,
+                        @Nullable ResourceLocation structureId, boolean protectedByPoi) {
+        public static final Match NONE = new Match(PositionVerdict.NEITHER, null, null, false);
     }
 
     /**
      * Single pass over the structures touching this position.
      *
-     * <p>Both sets are tested in one sweep rather than two, because this is the hottest path in
-     * the mod. Protection deliberately wins over danger: a village embedded in or overlapping a
-     * larger dangerous structure stays safe.
+     * <p>Both sets are tested in one sweep rather than two, and unloaded origin chunks are never
+     * force-loaded on the spawn-event hot path; resolved large starts come from {@link StructureIndex}.
      */
     private static Match match(ServerLevelAccessor accessor, BlockPos pos) {
         ServerLevel level = accessor.getLevel();
         if (!DSConfig.isDimensionAllowed(level.dimension())) return Match.NONE;
 
-        Registry<Structure> registry = level.registryAccess().registryOrThrow(Registries.STRUCTURE);
+        Registry<Structure> registry = accessor.registryAccess().registryOrThrow(Registries.STRUCTURE);
         Set<Structure> dangerous = DangerousStructureRegistry.resolveSet(registry);
         Set<Structure> guarded = DangerousStructureRegistry.resolveProtectedSet(registry);
         if (dangerous.isEmpty() && guarded.isEmpty()) return Match.NONE;
 
-        StructureManager manager = level.structureManager();
         int buffer = DSConfig.bufferRadius.get();
-
+        Match result;
         if (buffer <= 0) {
-            // Cheap rejection for the overwhelmingly common case of "not in any structure".
-            if (!isChunkLoaded(level, pos) || !manager.hasAnyStructureAt(pos)) return Match.NONE;
-            return matchIn(manager, dangerous, guarded, new ChunkPos(pos), pos, 0);
+            result = matchIn(accessor, level, registry, dangerous, guarded, new ChunkPos(pos), pos, 0);
+        } else {
+            Match best = Match.NONE;
+            for (ChunkPos chunkPos : bufferedChunks(pos, buffer)) {
+                Match found = matchIn(accessor, level, registry, dangerous, guarded, chunkPos, pos, buffer);
+                if (found.verdict() == PositionVerdict.PROTECTED) {
+                    return found;
+                }
+                if (found.verdict() == PositionVerdict.DANGEROUS) {
+                    best = found;
+                }
+            }
+            result = best;
         }
 
-        // With a buffer the position may sit outside the chunk that references the structure,
-        // so every chunk the buffered box touches has to be consulted.
-        Match best = Match.NONE;
-        for (ChunkPos chunkPos : bufferedChunks(pos, buffer)) {
-            if (!isChunkLoaded(level, chunkPos.getWorldPosition())) continue;
-
-            Match found = matchIn(manager, dangerous, guarded, chunkPos, pos, buffer);
-            if (found.verdict == PositionVerdict.PROTECTED) return found;
-            if (found.verdict == PositionVerdict.DANGEROUS) best = found;
+        if (result.verdict() == PositionVerdict.DANGEROUS && !DSConfig.includeVillages.get()) {
+            int poiBuf = DSConfig.villagePoiBufferSections.get();
+            if (poiBuf > 0 && accessor == level
+                    && level.sectionsToVillage(SectionPos.of(pos)) <= poiBuf) {
+                return new Match(PositionVerdict.PROTECTED, null, result.structureId(), true);
+            }
         }
-        return best;
+        return result;
     }
 
-    private static Match matchIn(StructureManager manager, Set<Structure> dangerous,
-                                 Set<Structure> guarded, ChunkPos chunkPos,
+    private static Match matchIn(ServerLevelAccessor accessor, ServerLevel level, Registry<Structure> registry,
+                                 Set<Structure> dangerous, Set<Structure> guarded, ChunkPos chunkPos,
                                  BlockPos pos, int buffer) {
+        ChunkAccess chunk = nonBlockingChunk(accessor, chunkPos.x, chunkPos.z);
+        if (chunk == null) return Match.NONE;
+
+        Map<Structure, LongSet> refs = chunk.getAllReferences();
+        if (refs.isEmpty()) return Match.NONE;
+
         Match dangerousMatch = Match.NONE;
+        for (Map.Entry<Structure, LongSet> entry : refs.entrySet()) {
+            Structure structure = entry.getKey();
+            boolean isGuarded = guarded.contains(structure);
+            boolean isDangerous = !isGuarded && dangerous.contains(structure);
+            if (!isGuarded && !isDangerous) continue;
 
-        for (StructureStart start : manager.startsForStructure(
-                chunkPos, s -> dangerous.contains(s) || guarded.contains(s))) {
-            if (!contains(start.getBoundingBox(), pos, buffer)) continue;
+            ResourceLocation structureId = registry.getKey(structure);
+            for (long startChunkPos : entry.getValue()) {
+                int sx = ChunkPos.getX(startChunkPos);
+                int sz = ChunkPos.getZ(startChunkPos);
+                ChunkAccess origin = nonBlockingChunk(accessor, sx, sz);
+                StructureStart start = origin != null ? origin.getStartForStructure(structure) : null;
 
-            if (guarded.contains(start.getStructure())) {
-                return new Match(PositionVerdict.PROTECTED, start);
-            }
-            if (dangerousMatch.start == null) {
-                dangerousMatch = new Match(PositionVerdict.DANGEROUS, start);
+                if (start == null && isDangerous && accessor == level && structureId != null) {
+                    ActiveStructure cached = StructureIndex.get(level)
+                            .getActive(new StructureIndex.InstanceKey(structureId, startChunkPos));
+                    if (cached != null) {
+                        start = cached.start;
+                    }
+                }
+
+                if (start == null || !start.isValid()) continue;
+                if (!contains(start.getBoundingBox(), pos, buffer)) continue;
+
+                if (isGuarded) {
+                    return new Match(PositionVerdict.PROTECTED, start, structureId, false);
+                }
+                if (dangerousMatch.start() == null) {
+                    dangerousMatch = new Match(PositionVerdict.DANGEROUS, start, structureId, false);
+                }
             }
         }
         return dangerousMatch;
+    }
+
+    @Nullable
+    private static ChunkAccess nonBlockingChunk(ServerLevelAccessor accessor, int cx, int cz) {
+        if (accessor instanceof ServerLevel sl) {
+            return sl.getChunkSource().getChunkNow(cx, cz);
+        }
+        if (!accessor.hasChunk(cx, cz)) return null;
+        return accessor.getChunk(cx, cz, ChunkStatus.STRUCTURE_STARTS, false);
     }
 
     private static boolean contains(BoundingBox bb, BlockPos pos, int buffer) {

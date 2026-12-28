@@ -148,6 +148,8 @@ public final class MobBehaviourHandler {
     }
 
     private static void dropEliteLoot(ServerLevel level, Mob mob, ServerPlayer killer) {
+        if (!level.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_DOMOBLOOT)) return;
+
         String tableId = DSConfig.eliteLootTable.get();
         if (tableId == null || tableId.isBlank()) return;
 

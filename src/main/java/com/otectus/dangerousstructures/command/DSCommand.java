@@ -19,6 +19,7 @@ import com.otectus.dangerousstructures.spawn.StructureIndex;
 import com.otectus.dangerousstructures.spawn.StructureSpawner;
 import com.otectus.dangerousstructures.util.DSTags;
 import com.otectus.dangerousstructures.util.StructureDetection;
+import com.otectus.dangerousstructures.util.StructureDetection.Match;
 import com.otectus.dangerousstructures.util.StructureDetection.PositionVerdict;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
@@ -31,6 +32,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
@@ -144,6 +146,10 @@ public class DSCommand {
         }
 
         ServerLevel level = source.getLevel();
+        if (level.getDifficulty() == net.minecraft.world.Difficulty.PEACEFUL) {
+            source.sendFailure(Component.literal("Difficulty is PEACEFUL - hostile spawning is disabled"));
+            return 0;
+        }
         BlockPos pos = BlockPos.containing(source.getPosition());
 
         line(source, "=== Why (at your position) ===", ChatFormatting.GOLD);
@@ -165,15 +171,26 @@ public class DSCommand {
             return 1;
         }
 
-        PositionVerdict verdict = StructureDetection.classifyPosition(level, pos);
+        if (!level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING)) {
+            line(source, "Game rule doMobSpawning is false - hostile spawning is disabled", ChatFormatting.RED);
+            return 1;
+        }
 
-        if (verdict == PositionVerdict.PROTECTED) {
-            StructureStart safe = StructureDetection.findProtectedStructureAt(level, pos);
-            line(source, "You are inside a PROTECTED village or town.", ChatFormatting.AQUA);
-            if (safe != null) {
-                Registry<Structure> reg = level.registryAccess().registryOrThrow(Registries.STRUCTURE);
-                reg.getResourceKey(safe.getStructure()).ifPresent(k ->
-                        line(source, "  Structure: " + k.location(), ChatFormatting.GRAY));
+        Match match = StructureDetection.matchResult(level, pos);
+
+        if (match.verdict() == PositionVerdict.PROTECTED) {
+            if (match.protectedByPoi()) {
+                line(source, "You are inside a PROTECTED village POI safety buffer.", ChatFormatting.AQUA);
+                if (match.structureId() != null) {
+                    line(source, "  Overlapping structure: " + match.structureId(), ChatFormatting.GRAY);
+                }
+                line(source, "  Protected by structures.villagePoiBufferSections = "
+                        + DSConfig.villagePoiBufferSections.get(), ChatFormatting.GRAY);
+            } else {
+                line(source, "You are inside a PROTECTED village or town.", ChatFormatting.AQUA);
+                if (match.structureId() != null) {
+                    line(source, "  Structure: " + match.structureId(), ChatFormatting.GRAY);
+                }
             }
             line(source, "  This mod will never spawn mobs here.", ChatFormatting.GRAY);
             line(source, "  Natural hostile spawns are "
@@ -188,7 +205,7 @@ public class DSCommand {
             return 1;
         }
 
-        StructureStart start = StructureDetection.findDangerousStructureAt(level, pos);
+        StructureStart start = match.verdict() == PositionVerdict.DANGEROUS ? match.start() : null;
         if (start == null) {
             line(source, "You are NOT inside a dangerous structure.", ChatFormatting.YELLOW);
             line(source, "Run /ds info to see which structures overlap this position.", ChatFormatting.GRAY);
@@ -196,9 +213,17 @@ public class DSCommand {
         }
 
         line(source, "Inside a dangerous structure.", ChatFormatting.GREEN);
+        if (match.structureId() != null) {
+            line(source, "Structure: " + match.structureId(), ChatFormatting.GRAY);
+        }
+
+        Registry<Structure> reg = level.registryAccess().registryOrThrow(Registries.STRUCTURE);
+        ResolvedProfile profile = match.structureId() != null
+                ? ProfileManager.resolve(reg, start.getStructure(), match.structureId())
+                : ResolvedProfile.EMPTY;
 
         boolean sky = level.canSeeSky(pos);
-        String openAir = switch (DSConfig.openAirSpawns.get()) {
+        String openAir = switch (profile.openAirOrDefault()) {
             case NEVER -> sky
                     ? "this position sees the sky and openAirSpawns = NEVER, so it is SKIPPED"
                     : "sheltered, so allowed";
@@ -210,10 +235,11 @@ public class DSCommand {
         };
         line(source, "Sky exposure: " + openAir,
                 openAir.contains("SKIPPED") ? ChatFormatting.RED : ChatFormatting.GREEN);
+        line(source, "Spawn interval: " + profile.spawnIntervalOrDefault() + "t base", ChatFormatting.GRAY);
 
         BoundingBox bb = start.getBoundingBox();
         int cap = com.otectus.dangerousstructures.spawn.SpawnMath.effectiveCap(
-                DSConfig.periodicSpawnCap.get(),
+                profile.spawnCapOrDefault(),
                 StructureSpawner.capMultiplier(level.getDifficulty()),
                 DSConfig.scaleCapByStructureSize.get(),
                 bb.getXSpan(), bb.getZSpan(),
@@ -243,6 +269,10 @@ public class DSCommand {
         }
 
         ServerLevel level = source.getLevel();
+        if (level.getDifficulty() == net.minecraft.world.Difficulty.PEACEFUL) {
+            source.sendFailure(Component.literal("Difficulty is PEACEFUL - hostile spawning is disabled"));
+            return 0;
+        }
         BlockPos pos = BlockPos.containing(source.getPosition());
 
         boolean inStructure = StructureDetection.isInDangerousStructure(level, pos);
@@ -303,6 +333,7 @@ public class DSCommand {
                         case PROTECTED_VILLAGE -> " [protected village]";
                         case EXCLUDED_BY_CONFIG -> " [excluded by config]";
                         case NOT_WHITELISTED -> " [not whitelisted]";
+                        case EXCLUDED_BY_PROFILE -> " [disabled by profile]";
                     };
                     BoundingBox bb = start.getBoundingBox();
                     found.add(key.get().location() + label
@@ -398,6 +429,10 @@ public class DSCommand {
         }
 
         ServerLevel level = source.getLevel();
+        if (level.getDifficulty() == net.minecraft.world.Difficulty.PEACEFUL) {
+            source.sendFailure(Component.literal("Difficulty is PEACEFUL - hostile spawning is disabled"));
+            return 0;
+        }
         BlockPos pos = BlockPos.containing(source.getPosition());
 
         line(source, "=== Structure Profile ===", ChatFormatting.GOLD);
@@ -482,6 +517,10 @@ public class DSCommand {
             return 0;
         }
         ServerLevel level = source.getLevel();
+        if (level.getDifficulty() == net.minecraft.world.Difficulty.PEACEFUL) {
+            source.sendFailure(Component.literal("Difficulty is PEACEFUL - hostile spawning is disabled"));
+            return 0;
+        }
         BlockPos pos = BlockPos.containing(source.getPosition());
 
         ActiveStructure target = null;
@@ -515,6 +554,10 @@ public class DSCommand {
             return 0;
         }
         ServerLevel level = source.getLevel();
+        if (level.getDifficulty() == net.minecraft.world.Difficulty.PEACEFUL) {
+            source.sendFailure(Component.literal("Difficulty is PEACEFUL - hostile spawning is disabled"));
+            return 0;
+        }
         BlockPos pos = BlockPos.containing(source.getPosition());
         AABB box = new AABB(pos).inflate(radius);
 
@@ -538,6 +581,10 @@ public class DSCommand {
             return 0;
         }
         ServerLevel level = source.getLevel();
+        if (level.getDifficulty() == net.minecraft.world.Difficulty.PEACEFUL) {
+            source.sendFailure(Component.literal("Difficulty is PEACEFUL - hostile spawning is disabled"));
+            return 0;
+        }
         BlockPos pos = BlockPos.containing(source.getPosition());
 
         int cleared = PopulationTracker.forgetNear(level, pos, radius);

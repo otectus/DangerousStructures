@@ -5,6 +5,9 @@ import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 
 import java.util.ArrayList;
@@ -33,25 +36,29 @@ public final class SpawnPositionFinder {
      * force-loads it synchronously on the server thread. {@code hasChunkAt} does not.
      */
     public static boolean isValidFloor(ServerLevel level, BlockPos pos, boolean allowSkyExposed) {
-        if (!isChunkLoaded(level, pos.getX(), pos.getZ())) return false;
-        return isValidFloorUnchecked(level, pos, allowSkyExposed);
+        if (!isChunkEntityTicking(level, pos.getX(), pos.getZ())) return false;
+        LevelChunk chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+        if (chunk == null) return false;
+        return isValidFloorUnchecked(level, chunk, pos, allowSkyExposed);
     }
 
-    /** Whether the full chunk containing these block coordinates is loaded. */
-    private static boolean isChunkLoaded(ServerLevel level, int x, int z) {
-        return level.getChunkSource().hasChunk(x >> 4, z >> 4);
+    /** Whether the chunk containing these coordinates is loaded and actively entity-ticking. */
+    public static boolean isChunkEntityTicking(ServerLevel level, int x, int z) {
+        return level.getChunkSource().isPositionTicking(ChunkPos.asLong(x >> 4, z >> 4));
     }
 
-    /** Caller has already confirmed the chunk is loaded. */
-    private static boolean isValidFloorUnchecked(ServerLevel level, BlockPos pos, boolean allowSkyExposed) {
+    /** Caller has already confirmed the chunk is loaded and entity-ticking. */
+    private static boolean isValidFloorUnchecked(ServerLevel level, LevelChunk chunk,
+                                                 BlockPos pos, boolean allowSkyExposed) {
         BlockPos below = pos.below();
-        if (!level.getBlockState(below).isFaceSturdy(level, below, Direction.UP)) return false;
-        if (!level.getBlockState(pos).isAir()) return false;
-        if (!level.getBlockState(pos.above()).isAir()) return false;
+        BlockState belowState = chunk.getBlockState(below);
+        if (!belowState.isFaceSturdy(level, below, Direction.UP)) return false;
+        if (!chunk.getBlockState(pos).isAir()) return false;
+        if (!chunk.getBlockState(pos.above()).isAir()) return false;
 
         // Hazard avoidance.
-        if (level.getFluidState(below).is(FluidTags.LAVA)) return false;
-        if (level.getFluidState(pos).is(FluidTags.WATER)) return false;
+        if (chunk.getFluidState(below).is(FluidTags.LAVA)) return false;
+        if (chunk.getFluidState(pos).is(FluidTags.WATER)) return false;
 
         if (!allowSkyExposed && level.canSeeSky(pos)) return false;
         return true;
@@ -61,27 +68,45 @@ public final class SpawnPositionFinder {
      * Scan one column top-down and append every valid floor to {@code out}.
      *
      * <p>Bounded in two directions: {@code maxScanHeight} caps how far down we look and
-     * {@code maxFloors} caps how many hits we keep. A 200-block-tall bounding box previously
-     * cost a full-height scan on every attempt.
+     * {@code maxFloors} caps how many hits we keep. Reads blockstates straight off the loaded
+     * chunk using a sliding state window so large bounding boxes avoid repeated chunk lookups.
      */
     public static void collectColumnFloors(ServerLevel level, BoundingBox bb, int x, int z,
                                            boolean allowSkyExposed, int maxScanHeight, int maxFloors,
                                            List<BlockPos> out) {
-        // One guard for the whole column: every position in it shares the same chunk.
-        if (!isChunkLoaded(level, x, z)) return;
+        if (!isChunkEntityTicking(level, x, z)) return;
+        LevelChunk chunk = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
+        if (chunk == null) return;
 
         int top = Math.min(bb.maxY(), level.getMaxBuildHeight() - 1);
-        int bottom = Math.max(bb.minY(), level.getMinBuildHeight());
+        int bottom = Math.max(bb.minY(), level.getMinBuildHeight() + 1);
         if (top < bottom) return;
+
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos(x, top + 1, z);
+        BlockState aboveState = chunk.getBlockState(cursor);
+        cursor.setY(top);
+        BlockState posState = chunk.getBlockState(cursor);
+        BlockPos.MutableBlockPos belowPos = new BlockPos.MutableBlockPos(x, top - 1, z);
 
         int scanned = 0;
         int found = 0;
         for (int y = top; y >= bottom && scanned < maxScanHeight && found < maxFloors; y--, scanned++) {
-            BlockPos candidate = new BlockPos(x, y, z);
-            if (isValidFloorUnchecked(level, candidate, allowSkyExposed)) {
-                out.add(candidate);
+            belowPos.setY(y - 1);
+            BlockState belowState = chunk.getBlockState(belowPos);
+            cursor.setY(y);
+
+            if (posState.isAir()
+                    && aboveState.isAir()
+                    && belowState.isFaceSturdy(level, belowPos, Direction.UP)
+                    && !chunk.getFluidState(x & 15, y - 1, z & 15).is(FluidTags.LAVA)
+                    && !chunk.getFluidState(x & 15, y, z & 15).is(FluidTags.WATER)
+                    && (allowSkyExposed || !level.canSeeSky(cursor))) {
+                out.add(cursor.immutable());
                 found++;
             }
+
+            aboveState = posState;
+            posState = belowState;
         }
     }
 

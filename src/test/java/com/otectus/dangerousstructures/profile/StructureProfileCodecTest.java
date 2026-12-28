@@ -196,4 +196,25 @@ class StructureProfileCodecTest {
 
         assertEquals(original, decoded);
     }
+
+    @Test
+    void resolvedProfileHonorsEnabledAndIntervalOverrides() {
+        ResolvedProfile profile = new ResolvedProfile(
+                Optional.of(false),
+                Optional.of(8),
+                Optional.of(240),
+                Optional.empty(),
+                Optional.empty(),
+                Optional.of(OpenAirMode.ALWAYS),
+                Optional.empty(),
+                Optional.empty(),
+                List.of(),
+                List.of(new ResourceLocation("pack", "custom")));
+
+        assertFalse(profile.isEnabled());
+        assertEquals(8, profile.spawnCapOrDefault());
+        assertEquals(240, profile.spawnIntervalOrDefault());
+        assertEquals(OpenAirMode.ALWAYS, profile.openAirOrDefault());
+        assertTrue(ResolvedProfile.EMPTY.isEnabled());
+    }
 }

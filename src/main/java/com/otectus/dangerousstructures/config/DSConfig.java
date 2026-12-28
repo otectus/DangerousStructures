@@ -43,12 +43,14 @@ public class DSConfig {
     public static final BooleanValue excludeVillageLikeStructures;
     public static final ConfigValue<List<? extends String>> villageKeywords;
     public static final BooleanValue preventNaturalSpawnsInVillages;
+    public static final IntValue villagePoiBufferSections;
 
     // --- mobs --------------------------------------------------------------
     public static final ConfigValue<List<? extends String>> mobBlacklist;
     public static final ConfigValue<List<? extends String>> mobWhitelist;
     public static final BooleanValue dimensionSpecificMobs;
     public static final BooleanValue useStructureSpawnOverrides;
+    public static final BooleanValue honorEmptySpawnOverrides;
     public static final DoubleValue maxSpawnableMaxHealth;
     public static final BooleanValue respectSpawnRules;
 
@@ -83,6 +85,7 @@ public class DSConfig {
     public static final IntValue initialPopulationMin;
     public static final IntValue initialPopulationMax;
     public static final EnumValue<PopulationMemory> initialPopulationMemory;
+    public static final EnumValue<DSEnums.SpawnTypeMode> periodicSpawnType;
 
     // --- performance -------------------------------------------------------
     public static final IntValue discoveryChunkBudget;
@@ -276,6 +279,13 @@ public class DSConfig {
                         "eggs and commands all still work, so village mechanics stay intact.")
                 .define("preventNaturalSpawnsInVillages", true);
 
+        villagePoiBufferSections = builder
+                .comment("Extra chunk-section buffer around active village points of interest (beds,",
+                        "job sites, bells) within which structure spawns are suppressed (0 = disabled)",
+                        "Prevents overlapping structures or town outskirts just outside a village",
+                        "bounding box from spawning hostiles next to villagers and quest NPCs.")
+                .defineInRange("villagePoiBufferSections", 4, 0, 8);
+
         builder.pop();
 
         builder.comment("Mob Filtering").push("mobs");
@@ -306,6 +316,12 @@ public class DSConfig {
                         "and most structure mods declare their own lists too",
                         "Falls back to the biome list when a structure declares nothing")
                 .define("useStructureSpawnOverrides", true);
+
+        honorEmptySpawnOverrides = builder
+                .comment("When a structure explicitly defines an empty monster spawn override list,",
+                        "honor it as intentionally peaceful instead of falling back to biome or",
+                        "global mob lists")
+                .define("honorEmptySpawnOverrides", true);
 
         maxSpawnableMaxHealth = builder
                 .comment("Never spawn a mob whose base max health exceeds this value",
@@ -476,6 +492,12 @@ public class DSConfig {
                         "Changed default in 1.2.0: was equivalent to SESSION",
                         "Use /ds forget to clear nearby flags manually")
                 .defineEnum("initialPopulationMemory", PopulationMemory.WORLD);
+
+        periodicSpawnType = builder
+                .comment("MobSpawnType used when Dangerous Structures spawns mobs",
+                        "NATURAL       - standard natural spawning (hooks mods like Apotheosis bosses)",
+                        "REINFORCEMENT - fires Forge spawn events while avoiding surface natural-only hooks")
+                .defineEnum("periodicSpawnType", DSEnums.SpawnTypeMode.NATURAL);
 
         builder.pop();
 

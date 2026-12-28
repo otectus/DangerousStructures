@@ -6,6 +6,7 @@
     { "id": "cataclysm:abandoned_village", "required": false },
     { "id": "cataclysm:desert_occupied_village", "required": false },
     { "id": "cataclysm:sunken_city", "required": false },
+    { "id": "dwarfs_tyranny:abandoned_village", "required": false },
     { "id": "ancientvillages:ruined_village", "required": false },
     { "id": "ancientvillages:agricultural", "required": false },
     { "id": "ancientvillages:commercial", "required": false },

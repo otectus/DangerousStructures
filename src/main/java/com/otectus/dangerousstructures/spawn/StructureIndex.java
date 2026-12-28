@@ -4,6 +4,7 @@ import com.otectus.dangerousstructures.DangerousStructures;
 import com.otectus.dangerousstructures.config.DSConfig;
 import com.otectus.dangerousstructures.profile.ProfileManager;
 import com.otectus.dangerousstructures.profile.ResolvedProfile;
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
@@ -14,17 +15,23 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.ChunkStatus;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
 
+import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -82,12 +89,24 @@ public final class StructureIndex {
     public static final class LevelIndex {
 
         private final LongLinkedOpenHashSet pending = new LongLinkedOpenHashSet();
+        private final Long2IntOpenHashMap pendingRetries = new Long2IntOpenHashMap();
         private final LongOpenHashSet scanned = new LongOpenHashSet();
         private final Long2ObjectMap<List<ActiveStructure>> byChunk = new Long2ObjectOpenHashMap<>();
         private final Map<InstanceKey, ActiveStructure> active = new HashMap<>();
+        private final Set<InstanceKey> unresolvable = new HashSet<>();
 
         public Collection<ActiveStructure> active() {
             return active.values();
+        }
+
+        @Nullable
+        public ActiveStructure getActive(InstanceKey key) {
+            return active.get(key);
+        }
+
+        public List<ActiveStructure> getAtChunk(long chunkPos) {
+            List<ActiveStructure> list = byChunk.get(chunkPos);
+            return list == null ? List.of() : list;
         }
 
         public int pendingCount() {
@@ -115,6 +134,7 @@ public final class StructureIndex {
         public void forgetChunk(long chunkPos) {
             scanned.remove(chunkPos);
             pending.remove(chunkPos);
+            pendingRetries.remove(chunkPos);
 
             List<ActiveStructure> structures = byChunk.remove(chunkPos);
             if (structures == null) return;
@@ -132,6 +152,8 @@ public final class StructureIndex {
         public void resetResolved() {
             byChunk.clear();
             active.clear();
+            unresolvable.clear();
+            pendingRetries.clear();
             LongOpenHashSet requeue = new LongOpenHashSet(scanned);
             scanned.clear();
             for (long chunkPos : requeue) {
@@ -140,7 +162,10 @@ public final class StructureIndex {
         }
 
         private void link(long chunkPos, ActiveStructure structure) {
-            byChunk.computeIfAbsent(chunkPos, k -> new ArrayList<>()).add(structure);
+            List<ActiveStructure> list = byChunk.computeIfAbsent(chunkPos, k -> new ArrayList<>());
+            if (!list.contains(structure)) {
+                list.add(structure);
+            }
             structure.addReference(chunkPos);
         }
     }
@@ -160,20 +185,33 @@ public final class StructureIndex {
         int budget = DSConfig.discoveryChunkBudget.get();
         boolean allowUnloadedResolves = DSConfig.resolveUnloadedStructureStarts.get();
         int resolveBudget = allowUnloadedResolves ? DSConfig.unloadedStartResolvesPerTick.get() : 0;
+        int maxPlayerRangeChunks = Math.max(
+                DSConfig.chunkSearchRadius.get(),
+                level.getServer().getPlayerList().getViewDistance()) + 2;
 
         int scanned = 0;
-        while (budget-- > 0 && !index.pending.isEmpty()) {
+        int maxVisits = index.pending.size();
+        while (budget-- > 0 && maxVisits-- > 0 && !index.pending.isEmpty()) {
             long chunkPos = index.pending.removeFirstLong();
             int cx = ChunkPos.getX(chunkPos);
             int cz = ChunkPos.getZ(chunkPos);
 
             LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
             if (chunk == null) {
-                // Queued from a player sweep before the chunk finished loading. Re-queue at the
-                // tail; a chunk that never loads is dropped by the unload handler instead.
-                index.pending.add(chunkPos);
+                // Drop out-of-range chunks immediately and bound retries on borderline chunks so a
+                // chunk that never reaches FULL status cannot spin the discovery budget forever.
+                if (isNearAnyPlayer(level, cx, cz, maxPlayerRangeChunks)) {
+                    int tries = index.pendingRetries.getOrDefault(chunkPos, 0) + 1;
+                    if (tries <= 40) {
+                        index.pendingRetries.put(chunkPos, tries);
+                        index.pending.add(chunkPos);
+                        continue;
+                    }
+                }
+                index.pendingRetries.remove(chunkPos);
                 continue;
             }
+            index.pendingRetries.remove(chunkPos);
             if (!index.scanned.add(chunkPos)) continue;
 
             scanned++;
@@ -181,6 +219,17 @@ public final class StructureIndex {
                     resolveBudget, allowUnloadedResolves);
         }
         return scanned;
+    }
+
+    private static boolean isNearAnyPlayer(ServerLevel level, int cx, int cz, int maxRangeChunks) {
+        for (ServerPlayer player : level.players()) {
+            ChunkPos playerChunk = player.chunkPosition();
+            if (Math.abs(playerChunk.x - cx) <= maxRangeChunks
+                    && Math.abs(playerChunk.z - cz) <= maxRangeChunks) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static int indexChunk(ServerLevel level, LevelIndex index, Registry<Structure> registry,
@@ -208,6 +257,9 @@ public final class StructureIndex {
                     index.link(chunkPos, existing);
                     continue;
                 }
+                if (index.unresolvable.contains(key)) {
+                    continue;
+                }
 
                 int sx = ChunkPos.getX(startChunkPos);
                 int sz = ChunkPos.getZ(startChunkPos);
@@ -218,12 +270,11 @@ public final class StructureIndex {
                     // Already loaded: read the start straight off the chunk, no chunk load.
                     start = startChunk.getStartForStructure(structure);
                 } else if (resolveBudget > 0) {
-                    // The origin chunk is out of view distance. This happens routinely for
-                    // structures larger than the view distance, so skipping outright would
-                    // silently disable the mod inside the biggest dungeons and towns.
+                    // Read the STRUCTURE_STARTS chunk directly instead of getStructureAt(Y=0), which
+                    // misses starts whose vertical bounding box does not cross Y=0.
                     resolveBudget--;
-                    start = level.structureManager()
-                            .getStructureAt(new ChunkPos(sx, sz).getWorldPosition(), structure);
+                    ChunkAccess startAccess = level.getChunk(sx, sz, ChunkStatus.STRUCTURE_STARTS);
+                    start = startAccess.getStartForStructure(structure);
                 } else if (allowUnloadedResolves) {
                     // Out of budget this tick. Re-queue the whole chunk and finish it later.
                     index.scanned.remove(chunkPos);
@@ -237,6 +288,10 @@ public final class StructureIndex {
                 }
 
                 if (start == null || start == StructureStart.INVALID_START || !start.isValid()) {
+                    if (index.unresolvable.size() >= 4096) {
+                        index.unresolvable.clear();
+                    }
+                    index.unresolvable.add(key);
                     continue;
                 }
 

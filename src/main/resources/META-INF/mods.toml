@@ -1,14 +1,14 @@
 modLoader="javafml"
 loaderVersion="[47,)"
 license="GPL-3.0-only"
-issueTrackerURL="https://github.com/Otectus/Dangerous-Structures/issues"
+issueTrackerURL="https://github.com/otectus/DangerousStructures/issues"
 
 [[mods]]
 modId="dangerousstructures"
 version="${mod_version}"
 displayName="Dangerous Structures"
 authors="Otectus"
-displayURL="https://github.com/Otectus/Dangerous-Structures"
+displayURL="https://github.com/otectus/DangerousStructures"
 # The mod is server-side only: it registers nothing and sends no packets, so a client
 # without it can join a server that has it. Without this, Forge's channel check rejects
 # those clients and the "no client download required" promise is false.

@@ -68,4 +68,19 @@ public final class DSEnums {
         /** Both, e.g. "Elite Blazing Zombie". */
         AFFIX_AND_PREFIX
     }
+
+    /** MobSpawnType used when Dangerous Structures spawns mobs into structures. */
+    public enum SpawnTypeMode {
+        /** Standard natural spawning; triggers mods that hook MobSpawnType.NATURAL. */
+        NATURAL,
+        /** Reinforcement spawning; keeps Forge spawn events active while bypassing natural-only boss hooks. */
+        REINFORCEMENT;
+
+        public net.minecraft.world.entity.MobSpawnType toMc() {
+            return switch (this) {
+                case NATURAL -> net.minecraft.world.entity.MobSpawnType.NATURAL;
+                case REINFORCEMENT -> net.minecraft.world.entity.MobSpawnType.REINFORCEMENT;
+            };
+        }
+    }
 }

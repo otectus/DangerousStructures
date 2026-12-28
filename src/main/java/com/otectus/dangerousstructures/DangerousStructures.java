@@ -114,9 +114,10 @@ public class DangerousStructures {
 
         if (!DSConfig.autoDetectStructures.get()
                 && DSConfig.getStructureWhitelist().isEmpty()
-                && DSConfig.getStructureTagWhitelist().isEmpty()) {
-            warnings.add("autoDetectStructures is disabled but both whitelists are empty "
-                    + "-- the mod will have no effect");
+                && DSConfig.getStructureTagWhitelist().isEmpty()
+                && com.otectus.dangerousstructures.api.DangerousStructuresAPI.getApiRegisteredStructures().isEmpty()) {
+            warnings.add("autoDetectStructures is disabled and no structures are registered via config "
+                    + "whitelists or API -- the mod will have no effect");
         }
 
         if (DSConfig.dimensionMode.get() == DimensionMode.ALLOWLIST
